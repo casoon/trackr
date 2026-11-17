@@ -3,12 +3,13 @@ main = "./dist/index.js"
 compatibility_date = "2025-11-28"
 compatibility_flags = ["nodejs_compat"]
 
-# D1 database "trackr" (account CASOON). Schema: apps/api/migrations/.
+# D1 database "trackr" (account CASOON). Schema: packages/store/migrations/sqlite/
+# (shared with the Postgres twin); demo site row: seeds/demo_site.sql.
 [[d1_databases]]
 binding = "DB"
 database_name = "trackr"
 database_id = "85f55583-90b1-453a-b035-8fcbd9a6a95c"
-migrations_dir = "migrations"
+migrations_dir = "../../packages/store/migrations/sqlite"
 
 [vars]
 # Only this site (trackr.casoon.de) is accepted by ingest and read endpoints.

@@ -1,5 +1,5 @@
--- Migration 0001: schema for D1 (SQLite)
--- Ported from migrations/postgres-legacy/001-003.
+-- Migration 0001 (SQLite / Cloudflare D1). The Postgres twin is ../postgres/0001_init.sql:
+-- keep both in step, same tables, columns and meaning.
 --
 -- Conventions:
 --   ids          TEXT (UUID strings, set explicitly; SQLite has no gen_random_uuid())

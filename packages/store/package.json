@@ -1,0 +1,39 @@
+{
+  "name": "@casoon/trackr-store",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "LGPL-3.0-or-later",
+  "private": true,
+  "description": "Database layer of trackr: one store for Postgres and SQLite / Cloudflare D1, built on Kysely.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./d1": "./src/d1.ts",
+    "./migrate": "./src/migrate.ts"
+  },
+  "files": [
+    "src",
+    "migrations"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "scripts-info": {
+    "test": "Testet den Store gegen SQLite und, wenn TRACKR_TEST_PG gesetzt ist, gegen Postgres",
+    "typecheck": "Prüft die TypeScript-Typen ohne Ausgabe"
+  },
+  "dependencies": {
+    "kysely": "^0.29.9",
+    "kysely-d1": "^0.4.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261117.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^24.19.2",
+    "@types/pg": "^8.23.1",
+    "better-sqlite3": "^13.2.0",
+    "pg": "^8.23.1",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0"
+  }
+}

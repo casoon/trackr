@@ -7,6 +7,7 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ### Added
 
+- **Store:** `packages/store` (`@casoon/trackr-store`, not yet published) reads and writes all analytics data through one interface on Postgres and on SQLite / Cloudflare D1, with migrations for both. The API uses it on D1.
 - **Server:** `detectDevice`, `detectBrowser` and `detectOs` are exported from `@casoon/trackr/server`.
 
 ### Changed

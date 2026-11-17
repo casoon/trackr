@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { type Bindings, getSiteById } from "../db";
+import { type Bindings, storeFor } from "../db";
 import { isDemoSite } from "../demo";
 
 const pixel = new Hono<{ Bindings: Bindings }>();
@@ -39,26 +39,21 @@ pixel.get("/", async (c) => {
   }
 
   try {
-    const db = c.env.DB;
+    const store = storeFor(c.env);
 
-    const site = await getSiteById(db, siteId);
+    const site = await store.getSite(siteId);
     if (!site) return gifResponse();
 
     const referrer = c.req.query("ref") || null;
 
-    await db
-      .prepare(
-        `INSERT INTO events (site_id, type, url, referrer, props, ts)
-         VALUES (?, 'pageview', ?, ?, ?, ?)`,
-      )
-      .bind(
-        siteId,
-        trackedUrl,
-        referrer,
-        JSON.stringify({ pixel: true }),
-        Date.now(),
-      )
-      .run();
+    await store.insertEvent({
+      site_id: siteId,
+      type: "pageview",
+      url: trackedUrl,
+      referrer,
+      props: { pixel: true },
+      ts: Date.now(),
+    });
   } catch {
     // Always return the GIF regardless of DB errors
   }

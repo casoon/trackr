@@ -2,7 +2,7 @@ import { detectBrowser, detectDevice, detectOs } from "@casoon/trackr/server";
 import type { EventWithSite } from "@trackr/shared";
 import { validateDomain } from "@trackr/shared";
 import { Hono } from "hono";
-import { type Bindings, getSiteById, insertEvent } from "../db";
+import { type Bindings, storeFor } from "../db";
 import { isDemoSite } from "../demo";
 import { validateIngestBody } from "../validation";
 
@@ -10,7 +10,7 @@ const collect = new Hono<{ Bindings: Bindings }>();
 
 collect.post("/", async (c) => {
   try {
-    const db = c.env.DB;
+    const store = storeFor(c.env);
     const body = await c.req.json<unknown>();
 
     const errors = validateIngestBody(body);
@@ -35,7 +35,7 @@ collect.post("/", async (c) => {
       return c.json({ error: "Invalid siteId" }, 403);
     }
 
-    const site = await getSiteById(db, siteId);
+    const site = await store.getSite(siteId);
     if (!site) {
       return c.json({ error: "Invalid siteId" }, 403);
     }
@@ -68,7 +68,7 @@ collect.post("/", async (c) => {
       ts: eventData.ts,
     };
 
-    await insertEvent(db, eventWithSite);
+    await store.insertEvent(eventWithSite);
 
     return c.json({ ok: true });
   } catch (error) {

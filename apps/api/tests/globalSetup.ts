@@ -10,25 +10,22 @@ export const TEST_PERSIST_DIR = resolve(
   "../.wrangler/test-state",
 );
 
-export function setup() {
-  rmSync(TEST_PERSIST_DIR, { recursive: true, force: true });
+function wrangler(args: string[]) {
   execFileSync(
     resolve(import.meta.dirname, "../node_modules/.bin/wrangler"),
-    [
-      "d1",
-      "migrations",
-      "apply",
-      "DB",
-      "--local",
-      "--persist-to",
-      TEST_PERSIST_DIR,
-    ],
+    [...args, "--local", "--persist-to", TEST_PERSIST_DIR],
     {
       cwd: resolve(import.meta.dirname, ".."),
       stdio: "pipe",
       env: { ...process.env, CI: "1" },
     },
   );
+}
+
+export function setup() {
+  rmSync(TEST_PERSIST_DIR, { recursive: true, force: true });
+  wrangler(["d1", "migrations", "apply", "DB"]);
+  wrangler(["d1", "execute", "DB", "--file", "seeds/demo_site.sql"]);
 }
 
 export function teardown() {

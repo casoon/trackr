@@ -1,6 +1,5 @@
 import { Hono } from "hono";
-import { getBehaviorStats } from "../behavior";
-import { type Bindings, getSiteById } from "../db";
+import { type Bindings, storeFor } from "../db";
 import { isDemoSite } from "../demo";
 
 const behavior = new Hono<{ Bindings: Bindings }>();
@@ -8,7 +7,7 @@ const behavior = new Hono<{ Bindings: Bindings }>();
 // Behavior analytics endpoint
 behavior.get("/:siteId", async (c) => {
   try {
-    const db = c.env.DB;
+    const store = storeFor(c.env);
     const siteId = c.req.param("siteId");
     if (!isDemoSite(c.env, siteId)) {
       return c.json({ error: "Not found" }, 404);
@@ -16,13 +15,13 @@ behavior.get("/:siteId", async (c) => {
     const from = Number.parseInt(c.req.query("from") || "0", 10);
     const to = Number.parseInt(c.req.query("to") || String(Date.now()), 10);
 
-    const site = await getSiteById(db, siteId);
+    const site = await store.getSite(siteId);
 
     if (!site) {
       return c.json({ error: "Invalid siteId" }, 403);
     }
 
-    const behaviorData = await getBehaviorStats(db, siteId, from, to);
+    const behaviorData = await store.behavior(siteId, { from, to });
 
     return c.json(behaviorData, {
       headers: {

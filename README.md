@@ -9,8 +9,9 @@ Documentation: https://casoon.github.io/trackr/
 | Path | What | License |
 |---|---|---|
 | [`packages/trackr`](packages/trackr) | `@casoon/trackr` on npm: browser script, server handler, storage adapters | LGPL-3.0-or-later |
-| [`apps/api`](apps/api) | API (Hono on Cloudflare Workers, D1): ingest, stats, links, pixel | AGPL-3.0-or-later |
+| [`apps/api`](apps/api) | API (Hono on Cloudflare Workers): ingest, stats, links, pixel | AGPL-3.0-or-later |
 | [`apps/dashboard`](apps/dashboard) | Dashboard (Astro) | AGPL-3.0-or-later |
+| [`packages/store`](packages/store) | Database layer on Kysely: Postgres and SQLite / Cloudflare D1 | LGPL-3.0-or-later |
 | [`packages/shared`](packages/shared) | Types shared by API and dashboard | LGPL-3.0-or-later |
 | [`site`](site), [`docs`](docs) | Project site on GitHub Pages | — |
 
@@ -26,6 +27,13 @@ pnpm build
 pnpm test
 pnpm typecheck
 pnpm lint
+```
+
+The store tests run on SQLite; with a Postgres they wipe and use, they also run there and
+compare both dialects:
+
+```bash
+TRACKR_TEST_PG=postgres://localhost/trackr_dev pnpm --filter @casoon/trackr-store test
 ```
 
 The project site has its own lockfile and is installed outside the workspace:

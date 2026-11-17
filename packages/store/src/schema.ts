@@ -1,0 +1,57 @@
+import type { Generated } from "kysely";
+
+/**
+ * Tables as both dialects store them (migrations/{sqlite,postgres}/).
+ * `props` is JSON text in SQLite and JSONB in Postgres; the store writes it as a JSON string.
+ */
+export interface Database {
+  sites: SitesTable;
+  events: EventsTable;
+  links: LinksTable;
+  ecommerce_events: EcommerceEventsTable;
+}
+
+export interface SitesTable {
+  id: string;
+  name: string;
+  domain: string;
+  created_at: Generated<string>;
+}
+
+export interface EventsTable {
+  id: Generated<number>;
+  site_id: string;
+  type: "pageview" | "event";
+  name: string | null;
+  url: string;
+  referrer: string | null;
+  props: Generated<string>;
+  /** Unix milliseconds */
+  ts: number;
+  created_at: Generated<string>;
+}
+
+export interface LinksTable {
+  code: string;
+  site_id: string;
+  url: string;
+  created_at: Generated<string>;
+}
+
+export interface EcommerceEventsTable {
+  id: Generated<number>;
+  site_id: string;
+  event_type: "product_view" | "add_to_cart" | "checkout" | "purchase";
+  product_id: string | null;
+  product_name: string | null;
+  product_category: string | null;
+  product_price: number | null;
+  quantity: number | null;
+  currency: string | null;
+  cart_value: number | null;
+  order_id: string | null;
+  revenue: number | null;
+  props: string | null;
+  ts: number;
+  created_at: Generated<string>;
+}

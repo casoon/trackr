@@ -1,4 +1,5 @@
--- Migration 004: Demo site — the trackr homepage (trackr.casoon.de)
+-- Seed: demo site — the trackr homepage (trackr.casoon.de). Was migration 0002;
+-- applied to the remote D1 already. New database: wrangler d1 execute DB --file seeds/demo_site.sql
 -- The id must match DEMO_SITE_ID in apps/api/wrangler.toml and
 -- apps/dashboard/src/demo.ts.
 

@@ -12,7 +12,7 @@ trackr homepage itself (https://trackr.casoon.de). It has no sign-in, no site
 management and no write endpoints; the browser holds no keys.
 
 The demo site id lives in `apps/api/wrangler.toml` (`DEMO_SITE_ID`),
-`apps/dashboard/src/demo.ts` and `apps/api/migrations/0002_demo_site.sql`. Ingest and read
+`apps/dashboard/src/demo.ts` and `apps/api/seeds/demo_site.sql`. Ingest and read
 endpoints reject every other site id; without `DEMO_SITE_ID` they reject all.
 
 ## Dashboard
@@ -26,7 +26,7 @@ endpoints reject every other site id; without `DEMO_SITE_ID` they reject all.
 
 - **API:** Hono on Cloudflare Workers
 - **Frontend:** Astro + Alpine.js + Chart.js
-- **Database:** Cloudflare D1 (`trackr`, binding `DB`)
+- **Database:** Cloudflare D1 (`trackr`, binding `DB`), read and written only through `@casoon/trackr-store` (`packages/store`)
 - **Deployment:** Cloudflare Workers
 
 ## Development
@@ -52,9 +52,11 @@ they never reach the remote database.
 
 ## Migrations
 
-`apps/api/migrations/*.sql` (SQLite) is the schema; Wrangler records applied
-files in the `d1_migrations` table. Add a new numbered file for every change,
-then:
+The schema lives in `packages/store/migrations/`: `sqlite/` (also used by D1)
+and `postgres/`, one file per change in both, same number and name. Wrangler
+records applied D1 files in the `d1_migrations` table; on Postgres and SQLite
+outside Cloudflare, `migrate()` from `@casoon/trackr-store/migrate` records them
+in `trackr_migrations`. After adding a file:
 
 ```bash
 cd apps/api
@@ -62,8 +64,8 @@ pnpm db:migrate:local    # local D1
 pnpm db:migrate:remote   # remote D1 "trackr" (before deploying code that needs it)
 ```
 
-`apps/api/migrations/postgres-legacy/` keeps the old Postgres schema for
-reference only.
+A new D1 database also needs the demo site row:
+`pnpm wrangler d1 execute DB --local --file seeds/demo_site.sql` (or `--remote`).
 
 ## Deploy
 

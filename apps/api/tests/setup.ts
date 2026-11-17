@@ -25,7 +25,7 @@ afterAll(async () => {
 
 async function cleanDb() {
   const db = getTestDb();
-  // Keep the demo site row from migration 0002, drop everything else
+  // Keep the demo site row from seeds/demo_site.sql, drop everything else
   await db.batch([
     db.prepare("DELETE FROM links"),
     db.prepare("DELETE FROM events"),
@@ -53,7 +53,8 @@ export async function createDemoSite(): Promise<SiteRow> {
     .prepare("SELECT * FROM sites WHERE id = ?")
     .bind(DEMO_SITE_ID)
     .first<SiteRow>();
-  if (!site) throw new Error("Demo site missing: migration 0002 not applied");
+  if (!site)
+    throw new Error("Demo site missing: seeds/demo_site.sql not applied");
   return site;
 }
 
