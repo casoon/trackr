@@ -1,0 +1,30 @@
+{
+  "name": "trackr-monorepo",
+  "private": true,
+  "type": "module",
+  "description": "trackr: privacy-first analytics library, API and dashboard.",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test -- --run",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "biome check",
+    "lint:fix": "biome check --fix",
+    "format": "biome format --write"
+  },
+  "scripts-info": {
+    "build": "Baut alle Workspace-Pakete",
+    "test": "Führt die Tests aller Workspace-Pakete einmal aus",
+    "typecheck": "Prüft die TypeScript-Typen aller Pakete, die ein typecheck-Script haben",
+    "lint": "Prüft das ganze Repo mit Biome",
+    "lint:fix": "Prüft mit Biome und behebt Probleme automatisch",
+    "format": "Formatiert das ganze Repo mit Biome"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.8",
+    "typescript": "^5.7.2"
+  },
+  "packageManager": "pnpm@9.15.1",
+  "volta": {
+    "node": "24.0.0"
+  }
+}

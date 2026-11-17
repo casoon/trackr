@@ -2,6 +2,8 @@
   "name": "@trackr/shared",
   "version": "0.1.0",
   "type": "module",
+  "license": "LGPL-3.0-or-later",
+  "private": true,
   "description": "Shared types and utilities for Trackr",
   "main": "./src/index.ts",
   "types": "./src/index.ts",

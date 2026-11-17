@@ -1,17 +1,17 @@
 import type { ShowcaseExample } from '@casoon/pages-theme/showcase';
 
-// Everything shown here is output of @casoon/trackr itself, captured by examples/capture.mjs
-// (`pnpm build && node examples/capture.mjs` in the repository root) from the requests in
+// Everything shown here is output of @casoon/trackr itself, captured by packages/trackr/examples/capture.mjs
+// (`pnpm build && node examples/capture.mjs` in packages/trackr) from the requests in
 // examples/requests.json. The site does not run trackr: it ships no script beyond the
 // theme's own two and sends no analytics.
-const raw = import.meta.glob<string>(['../../examples/requests.json', '../../examples/output/*.json'], {
+const raw = import.meta.glob<string>(['../../packages/trackr/examples/requests.json', '../../packages/trackr/examples/output/*.json'], {
   query: '?raw',
   import: 'default',
   eager: true,
 });
 
 function file(path: string): string {
-  const content = raw[`../../${path}`];
+  const content = raw[`../../packages/trackr/${path}`];
   if (content === undefined) throw new Error(`Missing fixture: ${path}`);
   return content;
 }

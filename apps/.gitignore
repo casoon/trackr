@@ -1,0 +1,5 @@
+.astro/
+.wrangler/
+.dev.vars
+.env.*
+!.env.example

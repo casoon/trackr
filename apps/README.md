@@ -1,8 +1,8 @@
-# trackr-dashboard
+# trackr API and dashboard
 
-Privacy-first Analytics Dashboard — Beautiful, intuitive, GDPR compliant.
-
-![License](https://img.shields.io/badge/License-LGPL--3.0-blue)
+The API (`apps/api`) and the dashboard (`apps/dashboard`) of trackr, licensed under
+AGPL-3.0-or-later (see `LICENSE` in this folder). The library in `packages/trackr` stays
+LGPL-3.0-or-later.
 
 ## What it is
 

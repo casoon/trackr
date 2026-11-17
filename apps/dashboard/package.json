@@ -2,6 +2,8 @@
   "name": "@trackr/dashboard",
   "version": "0.1.0",
   "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
   "description": "Trackr Analytics Dashboard - Multi-tenant UI",
   "scripts": {
     "dev": "astro dev",
