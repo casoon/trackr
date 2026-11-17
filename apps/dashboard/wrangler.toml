@@ -1,5 +1,5 @@
 name = "trackr-dashboard"
-main = "./dist/_worker.js/index.js"
+main = "@astrojs/cloudflare/entrypoints/server"
 compatibility_date = "2025-11-28"
 compatibility_flags = ["nodejs_compat"]
 

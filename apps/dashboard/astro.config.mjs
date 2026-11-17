@@ -14,11 +14,9 @@ export default defineConfig({
     "/dashboard/[siteId]": "/",
   },
   site: "http://localhost:4321",
-  adapter: cloudflare({
-    platformProxy: {
-      enabled: true,
-    },
-  }),
+  // The dashboard uses neither sessions nor images: no KV namespace, no Images binding.
+  session: false,
+  adapter: cloudflare({ imageService: "passthrough" }),
   vite: {
     plugins: [tailwindcss()],
   },

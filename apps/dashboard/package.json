@@ -9,19 +9,19 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "deploy": "astro build && echo '_worker.js' > dist/.assetsignore && wrangler deploy",
+    "deploy": "astro build && wrangler deploy",
     "cf-typegen": "wrangler types"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^12.6.12",
-    "@tailwindcss/vite": "^4.1.17",
-    "alpinejs": "^3.14.0",
-    "astro": "^5.16.3",
-    "tailwindcss": "^4.1.17"
+    "@astrojs/cloudflare": "^14.4.8",
+    "@tailwindcss/vite": "^4.3.5",
+    "alpinejs": "^3.17.5",
+    "astro": "^7.4.12",
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20250110.0",
-    "@types/alpinejs": "^3.13.0",
-    "wrangler": "^4.51.0"
+    "@cloudflare/workers-types": "^5.20261117.1",
+    "@types/alpinejs": "^3.17.0",
+    "wrangler": "^4.164.0"
   }
 }
