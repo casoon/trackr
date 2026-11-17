@@ -42,24 +42,22 @@ describe("Read-only demo API", () => {
     expect(sites.length).toBe(1);
   });
 
-  it.each([
-    "/stats",
-    "/behavior",
-    "/ecommerce",
-    "/links",
-  ])("GET %s/:siteId returns 404 for sites other than the demo site", async (base) => {
-    const other = await createOtherSite();
-    const res = await request("GET", `${base}/${other.id}`);
-    expect(res.status).toBe(404);
-  });
+  it.each(["/stats", "/behavior", "/ecommerce", "/links"])(
+    "GET %s/:siteId returns 404 for sites other than the demo site",
+    async (base) => {
+      const other = await createOtherSite();
+      const res = await request("GET", `${base}/${other.id}`);
+      expect(res.status).toBe(404);
+    },
+  );
 
-  it.each([
-    "/stats",
-    "/behavior",
-  ])("GET %s/:siteId answers for the demo site", async (base) => {
-    await createDemoSite();
-    const res = await request("GET", `${base}/${DEMO_SITE_ID}`);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("access-control-allow-origin")).toBe("*");
-  });
+  it.each(["/stats", "/behavior"])(
+    "GET %s/:siteId answers for the demo site",
+    async (base) => {
+      await createDemoSite();
+      const res = await request("GET", `${base}/${DEMO_SITE_ID}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    },
+  );
 });

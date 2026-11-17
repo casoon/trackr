@@ -19,14 +19,14 @@
   "dependencies": {
     "@casoon/trackr": "workspace:*",
     "@trackr/shared": "workspace:*",
-    "hono": "^4.7.10"
+    "hono": "^4.13.19"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20250110.0",
-    "@vitest/coverage-v8": "^4.1.2",
-    "tsup": "^8.3.5",
-    "typescript": "^5.7.2",
-    "vitest": "^4.1.2",
-    "wrangler": "^4.51.0"
+    "@cloudflare/workers-types": "^5.20261117.1",
+    "@vitest/coverage-v8": "^5.1.0",
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0",
+    "wrangler": "^4.164.0"
   }
 }
