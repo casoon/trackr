@@ -1,10 +1,7 @@
 import type { HandlerConfig, TrackrEvent } from "../types.js";
 import { isBot } from "./bot.js";
-import {
-  applyPrivacy,
-  createSessionId,
-  resolvePrivacyConfig,
-} from "./privacy.js";
+import { enrich, resolveSite } from "./context.js";
+import { applyPrivacy, resolvePrivacyConfig } from "./privacy.js";
 
 /**
  * Creates a handler for pixel tracking — returns a 1×1 transparent GIF
@@ -16,6 +13,7 @@ import {
  * Query parameters:
  *   url   — the page/context being tracked (required)
  *   ref   — referrer (optional)
+ *   siteId — site id (required when `resolveSite` is configured; no origin check here)
  *
  * Usage:
  *   import { createPixelHandler } from "@casoon/trackr/server/pixel";
@@ -60,30 +58,37 @@ export function createPixelHandler(
       const reqUrl = new URL(request.url);
       const trackedUrl = reqUrl.searchParams.get("url");
 
-      if (!trackedUrl) {
+      if (!trackedUrl || trackedUrl.length > 2048) {
         return GIF_RESPONSE.clone();
       }
 
-      let event: TrackrEvent = {
-        type: "pageview",
-        url: trackedUrl,
-        referrer: reqUrl.searchParams.get("ref") ?? undefined,
-        ts: Date.now(),
-      };
+      const site = await resolveSite(
+        config,
+        reqUrl.searchParams.get("siteId") ?? undefined,
+        request,
+        false,
+      );
+      if (site === null) {
+        return GIF_RESPONSE.clone();
+      }
 
       const privacy = resolvePrivacyConfig(config.privacy);
-      event = applyPrivacy(event, privacy);
-
-      const ip =
-        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-        request.headers.get("x-real-ip") ||
-        "0.0.0.0";
-      const ua = request.headers.get("user-agent") || "";
-      const today = new Date().toISOString().split("T")[0];
-
-      if (privacy.anonymizeIp) {
-        event.sessionId = await createSessionId(ip, ua, today);
-      }
+      let event: TrackrEvent = applyPrivacy(
+        {
+          type: "pageview",
+          url: trackedUrl,
+          referrer: reqUrl.searchParams.get("ref")?.slice(0, 2048) ?? undefined,
+          ts: Date.now(),
+          ...(site && { siteId: site.id }),
+        },
+        privacy,
+      );
+      event = await enrich(
+        event,
+        request,
+        config,
+        Boolean(privacy.anonymizeIp),
+      );
 
       await config.storage.save(event);
     } catch {

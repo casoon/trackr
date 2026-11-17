@@ -14,7 +14,10 @@
       "url": "/newsletter/october",
       "referrer": "mail",
       "ts": 1791961200000,
-      "sessionId": "6217de67bbf5a139"
+      "device": "desktop",
+      "browser": "Chrome",
+      "os": "Windows",
+      "sessionId": "d371339162353bfe"
     }
   ]
 }

@@ -156,36 +156,34 @@ describe("resolvePrivacyConfig", () => {
 });
 
 describe("createSessionId", () => {
-  it("returns a non-empty string", async () => {
-    const id = await createSessionId(
-      "192.168.1.0",
-      "Mozilla/5.0",
-      "2026-04-03",
-    );
-    expect(typeof id).toBe("string");
-    expect(id.length).toBeGreaterThan(0);
+  const base = {
+    ip: "192.168.1.23",
+    ua: "Mozilla/5.0",
+    salt: "s1",
+    siteId: "site",
+  };
+
+  it("is 16 hex characters and deterministic for the same inputs", async () => {
+    const a = await createSessionId(base);
+    expect(a).toMatch(/^[0-9a-f]{16}$/);
+    expect(await createSessionId({ ...base })).toBe(a);
   });
 
-  it("is deterministic for same inputs", async () => {
-    const a = await createSessionId("1.2.3.0", "ua", "2026-04-03");
-    const b = await createSessionId("1.2.3.0", "ua", "2026-04-03");
+  it("differs by salt, site, IP and UA", async () => {
+    const a = await createSessionId(base);
+    expect(await createSessionId({ ...base, salt: "s2" })).not.toBe(a);
+    expect(await createSessionId({ ...base, siteId: "other" })).not.toBe(a);
+    expect(await createSessionId({ ...base, ip: "192.168.2.23" })).not.toBe(a);
+    expect(await createSessionId({ ...base, ua: "Firefox" })).not.toBe(a);
+  });
+
+  it("with anonymizeIp, ignores the host part of the IP", async () => {
+    const a = await createSessionId({ ...base, anonymizeIp: true });
+    const b = await createSessionId({
+      ...base,
+      ip: "192.168.1.99",
+      anonymizeIp: true,
+    });
     expect(a).toBe(b);
-  });
-
-  it("differs by date", async () => {
-    const a = await createSessionId("1.2.3.0", "ua", "2026-04-03");
-    const b = await createSessionId("1.2.3.0", "ua", "2026-04-04");
-    expect(a).not.toBe(b);
-  });
-
-  it("differs by UA", async () => {
-    const a = await createSessionId("1.2.3.0", "Chrome", "2026-04-03");
-    const b = await createSessionId("1.2.3.0", "Firefox", "2026-04-03");
-    expect(a).not.toBe(b);
-  });
-
-  it("is exactly 16 hex chars", async () => {
-    const id = await createSessionId("1.2.3.4", "ua", "2026-01-01");
-    expect(id).toMatch(/^[0-9a-f]{16}$/);
   });
 });

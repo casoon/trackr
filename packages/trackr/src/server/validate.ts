@@ -1,4 +1,4 @@
-// Central event validation for all ingest paths (collect, pixel, links)
+// Validation of an incoming event body, shared by createHandler and the trackr API.
 
 export interface ValidationError {
   field: string;
@@ -16,13 +16,26 @@ export interface RawIngestBody {
   ts?: unknown;
 }
 
+export interface ValidateOptions {
+  /** `siteId` must be a non-empty string (multi-site setups). */
+  requireSiteId?: boolean;
+  /** Current time in Unix ms; `ts` must lie between a day before and five minutes after it. */
+  now?: number;
+}
+
+const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_AHEAD_MS = 5 * 60 * 1000;
+
 const ALLOWED_TYPES = new Set(["pageview", "event"]);
 const MAX_PROP_KEYS = 50;
 const MAX_STRING_LENGTH = 512;
 const MAX_URL_LENGTH = 2048;
 const MAX_NAME_LENGTH = 255;
 
-export function validateIngestBody(body: unknown): ValidationError[] {
+export function validateEvent(
+  body: unknown,
+  { requireSiteId = false, now = Date.now() }: ValidateOptions = {},
+): ValidationError[] {
   const errors: ValidationError[] = [];
 
   if (typeof body !== "object" || body === null) {
@@ -31,8 +44,14 @@ export function validateIngestBody(body: unknown): ValidationError[] {
 
   const b = body as RawIngestBody;
 
-  if (typeof b.siteId !== "string" || b.siteId.trim() === "") {
-    errors.push({ field: "siteId", message: "Required string" });
+  if (b.siteId !== undefined || requireSiteId) {
+    if (
+      typeof b.siteId !== "string" ||
+      b.siteId.trim() === "" ||
+      b.siteId.length > MAX_NAME_LENGTH
+    ) {
+      errors.push({ field: "siteId", message: "Required string" });
+    }
   }
 
   if (typeof b.type !== "string" || !ALLOWED_TYPES.has(b.type)) {
@@ -48,8 +67,20 @@ export function validateIngestBody(body: unknown): ValidationError[] {
     errors.push({ field: "url", message: `Max ${MAX_URL_LENGTH} characters` });
   }
 
+  if (
+    b.referrer !== undefined &&
+    (typeof b.referrer !== "string" || b.referrer.length > MAX_URL_LENGTH)
+  ) {
+    errors.push({
+      field: "referrer",
+      message: `String, max ${MAX_URL_LENGTH} characters`,
+    });
+  }
+
   if (typeof b.ts !== "number" || !Number.isFinite(b.ts) || b.ts <= 0) {
     errors.push({ field: "ts", message: "Required positive number (Unix ms)" });
+  } else if (b.ts < now - MAX_AGE_MS || b.ts > now + MAX_AHEAD_MS) {
+    errors.push({ field: "ts", message: "Must be within the last 24 hours" });
   }
 
   if (b.name !== undefined) {

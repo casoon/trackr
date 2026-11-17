@@ -4,7 +4,7 @@
     "method": "POST",
     "headers": {
       "Content-Type": "application/json",
-      "X-Trackr-Signature": "e3630831a1a5de4e9d97478cfb44572aed4f469a8555f4c0dcbadf475ea057cb"
+      "X-Trackr-Signature": "dc1f0b74dafe6da46a16b5bab98013b7883df568b8d806a8c054f698540e9661"
     },
     "body": {
       "type": "pageview",
@@ -16,10 +16,10 @@
         "campaign": "october"
       },
       "ts": 1791961200000,
-      "sessionId": "c6c4216a1163582e",
       "device": "desktop",
       "browser": "Safari",
-      "os": "macOS"
+      "os": "macOS",
+      "sessionId": "c4dee26d63506bd5"
     }
   }
 ]

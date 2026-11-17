@@ -7,6 +7,8 @@ export interface TrackrEvent {
   device?: "desktop" | "mobile" | "tablet";
   browser?: string;
   os?: string;
+  /** Site the event belongs to, set by the handler when `resolveSite` is configured. */
+  siteId?: string;
   sessionId?: string;
   utm?: Record<string, string>;
   props?: Record<string, string | number | boolean>;
@@ -15,6 +17,8 @@ export interface TrackrEvent {
 
 export interface TrackrConfig {
   endpoint: string;
+  /** Public id of the site, sent with every event (multi-site setups). */
+  siteId?: string;
   debug?: boolean;
 }
 
@@ -37,8 +41,40 @@ export interface PrivacyConfig {
   stripQueryParams?: string[];
 }
 
+/**
+ * Returns the secret salt for one site and UTC day (`YYYY-MM-DD`). The same salt for the
+ * whole day, a new random one the next day; old salts must be deleted, never logged or
+ * exported. `siteId` is "" in single-site setups.
+ */
+export type SaltProvider = (siteId: string, day: string) => Promise<string>;
+
+/** A site known to the handler: its id and the domains allowed to send events for it. */
+export interface SiteInfo {
+  id: string;
+  /** Host names (`example.com`); subdomains and `www.` are allowed as well. */
+  domains: string[];
+}
+
 export interface HandlerConfig {
   storage: StorageAdapter;
   privacy?: PrivacyConfig;
   botFilter?: boolean;
+  /**
+   * Salt for the daily session ID. Without it, events carry no session ID at all:
+   * trackr never stores an unsalted hash.
+   */
+  salt?: SaltProvider;
+  /**
+   * Multi-site: looks up the `siteId` sent by the client. Unknown sites, and requests
+   * whose `Origin` (or `Referer`) is not one of the site's domains, are refused with 403.
+   * Without it, `siteId` from the client is ignored.
+   */
+  resolveSite?: (siteId: string) => Promise<SiteInfo | null>;
+  /**
+   * Visitor IP, only used for the session hash and never stored. Default:
+   * `cf-connecting-ip`, then `x-real-ip`, then the first `x-forwarded-for` entry.
+   */
+  clientIp?: (request: Request) => string | null;
+  /** Header with the visitor's ISO country code, or `false` for none. Default `cf-ipcountry`. */
+  countryHeader?: string | false;
 }

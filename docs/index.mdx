@@ -21,7 +21,7 @@ adapter.
 2. **Handler.** `createHandler()` answers anything but `POST` with `405`. With `botFilter`, it
    answers bots with `200 OK` and stores nothing. It checks `type`, `url` and `ts`, then
    applies the privacy options (`stripPii`, `stripQueryParams`), derives the daily session ID
-   from a hash of anonymized IP, User-Agent and date, and detects device, browser and OS.
+   from a hash of a secret daily salt, IP and User-Agent, and detects device, browser and OS.
    The IP and the full User-Agent are not part of the stored event. Details:
    [Privacy](guides/privacy/).
 3. **Storage.** The event goes to `storage.save()`: Postgres, an HTTP API, an HMAC-signed
@@ -29,8 +29,8 @@ adapter.
    `batch()` buffers events and flushes by size or time. Details:
    [Storage adapters](guides/storage/).
 
-The tracking pixel (`createPixelHandler()`) applies the same bot filter, privacy options and
-session ID for pages and emails without JavaScript, but detects no device, browser or OS. See
+The tracking pixel (`createPixelHandler()`) applies the same bot filter, privacy options,
+session ID and device detection for pages and emails without JavaScript. See
 [Tracking pixel](guides/pixel/).
 
 ## What it covers

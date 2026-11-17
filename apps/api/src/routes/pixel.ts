@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { type Bindings, storeFor } from "../db";
 import { isDemoSite } from "../demo";
+import { sessionIdFor } from "../session";
 
 const pixel = new Hono<{ Bindings: Bindings }>();
 
@@ -53,6 +54,7 @@ pixel.get("/", async (c) => {
       referrer,
       props: { pixel: true },
       ts: Date.now(),
+      session_id: await sessionIdFor(c.req.raw, store, siteId),
     });
   } catch {
     // Always return the GIF regardless of DB errors

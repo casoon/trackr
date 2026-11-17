@@ -3,8 +3,7 @@ import { isBot } from "../src/server/bot.js";
 import { createHandler } from "../src/server/index.js";
 import type { TrackrEvent } from "../src/types.js";
 
-// detectDevice / detectBrowser / detectOs are not exported — test via createHandler
-// We test isBot directly and the UA strings that drive detection.
+// isBot is tested directly, User-Agent detection through createHandler.
 
 function makeRequest(
   ua: string,
@@ -54,7 +53,7 @@ describe("createHandler — UTM", () => {
       postRequest({
         type: "pageview",
         url: "/landing",
-        ts: 1000,
+        ts: Date.now(),
         utm: { source: "github", medium: "readme", campaign: "trackr" },
       }),
     );
@@ -77,7 +76,7 @@ describe("createHandler — UTM", () => {
       },
     });
 
-    await handler(postRequest({ type: "pageview", url: "/", ts: 1000 }));
+    await handler(postRequest({ type: "pageview", url: "/", ts: Date.now() }));
 
     expect((saved as TrackrEvent | null)?.utm).toBeUndefined();
   });
@@ -94,7 +93,7 @@ describe("createHandler — OS detection", () => {
       },
     });
     await handler(
-      postRequest({ type: "pageview", url: "/", ts: 1000 }, CHROME_UA),
+      postRequest({ type: "pageview", url: "/", ts: Date.now() }, CHROME_UA),
     );
     expect((saved as TrackrEvent | null)?.os).toBe("Windows");
   });
@@ -109,7 +108,7 @@ describe("createHandler — OS detection", () => {
       },
     });
     await handler(
-      postRequest({ type: "pageview", url: "/", ts: 1000 }, MAC_UA),
+      postRequest({ type: "pageview", url: "/", ts: Date.now() }, MAC_UA),
     );
     expect((saved as TrackrEvent | null)?.os).toBe("macOS");
   });
@@ -124,7 +123,7 @@ describe("createHandler — OS detection", () => {
       },
     });
     await handler(
-      postRequest({ type: "pageview", url: "/", ts: 1000 }, ANDROID_UA),
+      postRequest({ type: "pageview", url: "/", ts: Date.now() }, ANDROID_UA),
     );
     expect((saved as TrackrEvent | null)?.os).toBe("Android");
   });

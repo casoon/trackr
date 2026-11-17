@@ -42,13 +42,33 @@ createHandler({
 });
 ```
 
-### `anonymizeIp` and the session ID
+### The session ID: `salt` and `anonymizeIp`
 
-The client IP is read from `X-Forwarded-For` (first entry) or `X-Real-IP`. With
-`anonymizeIp`, the handler sets the last IPv4 octet to `0` (IPv6: keeps the first four
-groups), hashes `anonymized IP | User-Agent | date` with SHA-256 and stores the first 16 hex
-characters as `sessionId`. The date is the UTC day, so the same visitor gets a new ID every day.
-With `anonymizeIp: false` no session ID is set.
+A session ID is only set when the handler has a `salt` provider. It hashes
+`salt | siteId | IP | User-Agent` with SHA-256 and stores the first 16 hex characters as
+`sessionId`. The salt is a random secret per site and UTC day: the same visitor keeps one ID
+for the day and gets a new one the next day. Once the salt of a day is deleted, nobody can
+check an IP against an ID of that day, not even with all IPs and browsers at hand. Without a
+salt provider the event has no session ID; trackr never stores an unsalted hash.
+
+```ts
+import { createHandler, memorySalt } from "@casoon/trackr/server";
+
+createHandler({ storage, salt: memorySalt() });
+```
+
+`memorySalt()` keeps the salts in memory and drops past days; it fits one long-running server.
+Several instances (serverless functions, Workers) need a shared provider: `salt(siteId, day)`
+of `@casoon/trackr-store` keeps the salt in the database and deletes earlier days when it
+creates a new one. Any function `(siteId, day) => Promise<string>` works.
+
+The client IP comes from `CF-Connecting-IP`, then `X-Real-IP`, then the first entry of
+`X-Forwarded-For`; `clientIp: (request) => string | null` replaces that lookup. With
+`anonymizeIp` (default), the handler first sets the last IPv4 octet to `0` (IPv6: keeps the
+first four groups), so visitors of one network with the same browser share an ID.
+
+The country comes from the `CF-IPCountry` header (`countryHeader` names another one, `false`
+switches it off). Unknown (`XX`) and Tor (`T1`) give no country. trackr does no IP lookup.
 
 Neither the IP nor the full User-Agent is stored. The handler stores the device class
 (`desktop`, `mobile`, `tablet`), the browser (`Firefox`, `Edge`, `Chrome`, `Safari`, `Other`)
@@ -82,10 +102,10 @@ A custom event whose path and properties contain an email address, as stored (ca
     "seats": 3
   },
   "ts": 1791961260000,
-  "sessionId": "6a903f454a1bbf75",
   "device": "mobile",
   "browser": "Chrome",
-  "os": "Android"
+  "os": "Android",
+  "sessionId": "514e109929bb83b7"
 }
 ```
 

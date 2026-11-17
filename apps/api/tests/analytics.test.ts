@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import app from "../src/index";
 import { DEMO_SITE_ID, demoEnv, getTestDb } from "./setup";
 
@@ -31,12 +31,19 @@ async function pageview(
   extra: Record<string, unknown> = {},
   headers: Record<string, string> = {},
 ) {
-  const res = await post(
-    "/collect",
-    { siteId: DEMO_SITE_ID, type: "pageview", url, ts, ...extra },
-    headers,
-  );
-  expect(res.status).toBe(200);
+  // /collect accepts only timestamps of the last 24 hours: send each event "at" its ts.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(ts);
+  try {
+    const res = await post(
+      "/collect",
+      { siteId: DEMO_SITE_ID, type: "pageview", url, ts, ...extra },
+      headers,
+    );
+    expect(res.status).toBe(200);
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 const range = `?from=${T0 - DAY}&to=${T0 + 2 * DAY}`;

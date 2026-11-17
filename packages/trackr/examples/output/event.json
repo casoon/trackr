@@ -15,10 +15,10 @@
         "seats": 3
       },
       "ts": 1791961260000,
-      "sessionId": "6a903f454a1bbf75",
       "device": "mobile",
       "browser": "Chrome",
-      "os": "Android"
+      "os": "Android",
+      "sessionId": "514e109929bb83b7"
     }
   ]
 }

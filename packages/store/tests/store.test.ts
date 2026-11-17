@@ -174,7 +174,7 @@ async function postgresSetup(url: string): Promise<Setup> {
       pool: new pg.Pool({ connectionString: url, max: 4 }),
     }),
   });
-  await sql`DROP TABLE IF EXISTS ecommerce_events, links, events, sites, trackr_migrations`.execute(
+  await sql`DROP TABLE IF EXISTS ecommerce_events, links, events, sites, salts, trackr_migrations`.execute(
     db,
   );
   await migrate(db, "postgres");
@@ -353,5 +353,55 @@ describe.runIf(PG_URL)("dialects", () => {
         ),
       );
     expect(norm(b as Results)).toEqual(norm(a as Results));
+  });
+});
+
+describe.each(setups)("sessions and salts on %s", (_flavor, create) => {
+  let setup: Setup;
+
+  beforeAll(async () => {
+    setup = await create();
+    await setup.db
+      .insertInto("sites")
+      .values({ id: SITE, name: "Site", domain: "example.com" })
+      .execute();
+  });
+
+  afterAll(async () => {
+    await setup?.db.destroy();
+  });
+
+  it("keeps one salt per site and day and deletes earlier days", async () => {
+    const { store, db } = setup;
+    const a = await store.salt(SITE, "2026-11-16");
+    expect(a).toMatch(/^[0-9a-f]{64}$/);
+    expect(await store.salt(SITE, "2026-11-16")).toBe(a);
+    const other = await store.salt("", "2026-11-16");
+    expect(other).not.toBe(a);
+
+    const next = await store.salt(SITE, "2026-11-17");
+    expect(next).not.toBe(a);
+    const days = await db
+      .selectFrom("salts")
+      .select(["site_id", "day"])
+      .orderBy("site_id")
+      .execute();
+    expect(days).toEqual([{ site_id: SITE, day: "2026-11-17" }]);
+  });
+
+  it("stores the session ID with the event", async () => {
+    const { store, db } = setup;
+    await store.insertEvent({
+      site_id: SITE,
+      type: "pageview",
+      url: "/",
+      ts: DAY1,
+      session_id: "0123456789abcdef",
+    });
+    const row = await db
+      .selectFrom("events")
+      .select("session_id")
+      .executeTakeFirstOrThrow();
+    expect(row.session_id).toBe("0123456789abcdef");
   });
 });

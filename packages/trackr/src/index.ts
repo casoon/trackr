@@ -4,6 +4,8 @@ export type {
   HandlerConfig,
   PrivacyConfig,
   QueryOptions,
+  SaltProvider,
+  SiteInfo,
   StorageAdapter,
   TrackrConfig,
   TrackrEvent,

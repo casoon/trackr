@@ -28,6 +28,8 @@ export interface EventWithSite extends Omit<TrackrEvent, "props"> {
   site_id: string;
   /** Stored props: custom props plus nested `utm`, `device` and `country`. */
   props?: Record<string, unknown>;
+  /** Daily salted session hash */
+  session_id?: string;
 }
 
 export interface StatsOverview {

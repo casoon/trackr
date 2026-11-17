@@ -1,10 +1,16 @@
-import { detectBrowser, detectDevice, detectOs } from "@casoon/trackr/server";
+import {
+  detectBrowser,
+  detectDevice,
+  detectOs,
+  getCountry,
+  validateEvent,
+} from "@casoon/trackr/server";
 import type { EventWithSite } from "@trackr/shared";
 import { validateDomain } from "@trackr/shared";
 import { Hono } from "hono";
 import { type Bindings, storeFor } from "../db";
 import { isDemoSite } from "../demo";
-import { validateIngestBody } from "../validation";
+import { sessionIdFor } from "../session";
 
 const collect = new Hono<{ Bindings: Bindings }>();
 
@@ -13,7 +19,7 @@ collect.post("/", async (c) => {
     const store = storeFor(c.env);
     const body = await c.req.json<unknown>();
 
-    const errors = validateIngestBody(body);
+    const errors = validateEvent(body, { requireSiteId: true });
     if (errors.length > 0) {
       return c.json({ error: "Validation failed", details: errors }, 400);
     }
@@ -45,7 +51,7 @@ collect.post("/", async (c) => {
     }
 
     const ua = c.req.header("user-agent") || "";
-    const country = c.req.header("CF-IPCountry") || null;
+    const country = getCountry(c.req.raw);
 
     const props = {
       ...eventData.props,
@@ -66,6 +72,7 @@ collect.post("/", async (c) => {
       referrer: eventData.referrer,
       props,
       ts: eventData.ts,
+      session_id: await sessionIdFor(c.req.raw, store, siteId),
     };
 
     await store.insertEvent(eventWithSite);

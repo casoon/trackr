@@ -28,9 +28,11 @@ Query parameters:
 
 - `url` (required): the page or context to record. Without it, nothing is stored.
 - `ref` (optional): stored as `referrer`.
+- `siteId`: required when the handler has `resolveSite`; unknown sites store nothing. The
+  pixel does not check the origin, since mail clients and feed readers send none.
 
 The handler takes the same configuration as `createHandler()` and applies the same privacy
-steps and session ID. It does not detect device, browser or OS. Whatever happens, including
+steps, session ID, country and device, browser and OS detection. Whatever happens, including
 bot requests and storage errors, the response is a 43-byte transparent GIF with
 `Cache-Control: no-store, no-cache, must-revalidate`, so a broken backend never shows up as a
 broken image.
@@ -43,6 +45,9 @@ Captured by `examples/capture.mjs`, stored event for the `<img>` above:
   "url": "/newsletter/october",
   "referrer": "mail",
   "ts": 1791961200000,
-  "sessionId": "6217de67bbf5a139"
+  "device": "desktop",
+  "browser": "Chrome",
+  "os": "Windows",
+  "sessionId": "d371339162353bfe"
 }
 ```

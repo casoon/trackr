@@ -5,8 +5,8 @@
 //
 // Runs the built package from dist/. Outgoing HTTP calls (webhook, GA4) are answered by a
 // stub fetch that records the request instead of sending it; the Postgres adapter gets a
-// client that records the query. The clock is fixed to 2026-10-14T07:00:00Z so the daily
-// session ID is reproducible.
+// client that records the query. The clock is fixed to 2026-10-14T07:00:00Z and the salt
+// to "example-salt", so the session IDs are reproducible.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { createHandler } from "../dist/server/index.js";
@@ -61,6 +61,9 @@ function post(fixture) {
 const handlerConfig = {
   privacy: { anonymizeIp: true, stripPii: true },
   botFilter: true,
+  // A fixed salt keeps the captured session IDs reproducible. In production the salt is
+  // random per day and deleted afterwards (memorySalt() or the database).
+  salt: async () => "example-salt",
 };
 
 // 1–3: createHandler with a pageview, a custom event and a crawler.

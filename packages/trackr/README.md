@@ -60,13 +60,14 @@ Or via CDN (no build step):
 
 ```typescript
 // src/pages/api/track.ts
-import { createHandler } from "@casoon/trackr/server";
+import { createHandler, memorySalt } from "@casoon/trackr/server";
 import { postgres } from "@casoon/trackr/storage/postgres";
 
 const handler = createHandler({
   storage: postgres(import.meta.env.DATABASE_URL),
   privacy: { anonymizeIp: true, stripPii: true },
-  botFilter: true
+  botFilter: true,
+  salt: memorySalt(), // daily session ID; without a salt provider there is none
 });
 
 export const POST = async ({ request }) => handler(request);
@@ -194,9 +195,11 @@ export const GET = async ({ request }) => pixelHandler(request);
 
 ## Privacy Features
 
-- **IP Anonymization** - Last octet removed before any processing
+- **Salted Session ID** - Hash of a secret daily salt, site, IP and User-Agent; the salt is deleted after the day, the IP is never stored
+- **IP Anonymization** - With `anonymizeIp` (default), the last octet is removed before hashing
 - **PII Filtering** - Email, phone, tokens stripped from URLs
-- **No Cookies** - Session derived from anonymized IP + UA + date (daily rotating)
+- **No Cookies** - Nothing is stored on the visitor's device
+- **Multi-Site** - `siteId` from the client, checked against the site's domains (`resolveSite`)
 - **Bot Filtering** - Common crawlers excluded
 - **UTM Extraction** - Campaign params captured client-side (prefix stripped: `utm_source` → `source`)
 - **OS Detection** - Server-side from User-Agent, not stored raw

@@ -17,10 +17,12 @@ function init(options: TrackrConfig): void;
 
 interface TrackrConfig {
   endpoint: string;
+  siteId?: string;
   debug?: boolean;
 }`}
   params={[
     { name: 'endpoint', type: 'string', desc: 'URL the events are posted to, usually a route on the same site.' },
+    { name: 'siteId', type: 'string', desc: 'Public id of the site, sent with every event; needed when the handler uses resolveSite.' },
     { name: 'debug', type: 'boolean', desc: 'Log every sent event to the console.' },
   ]}
 >
@@ -55,6 +57,10 @@ interface HandlerConfig {
   storage: StorageAdapter;
   privacy?: PrivacyConfig;
   botFilter?: boolean;
+  salt?: (siteId: string, day: string) => Promise<string>;
+  resolveSite?: (siteId: string) => Promise<{ id: string; domains: string[] } | null>;
+  clientIp?: (request: Request) => string | null;
+  countryHeader?: string | false;   // default "cf-ipcountry"
 }
 
 interface PrivacyConfig {
@@ -66,6 +72,10 @@ interface PrivacyConfig {
     { name: 'storage', type: 'StorageAdapter', desc: 'Receives every accepted event.' },
     { name: 'privacy', type: 'PrivacyConfig', desc: 'Merged with the defaults; see the Privacy guide.' },
     { name: 'botFilter', type: 'boolean', desc: 'Drop requests that look like bots. Off unless set.' },
+    { name: 'salt', type: 'function', desc: 'Secret salt per site and UTC day for the session ID (memorySalt() or the database). Without it, no session ID.' },
+    { name: 'resolveSite', type: 'function', desc: 'Multi-site: looks up siteId; unknown sites and foreign Origin/Referer get 403.' },
+    { name: 'clientIp', type: 'function', desc: 'Visitor IP for the hash. Default: CF-Connecting-IP, X-Real-IP, X-Forwarded-For.' },
+    { name: 'countryHeader', type: 'string | false', desc: 'Header with the ISO country code.' },
   ]}
 >
   Accepts `POST` with a JSON event. Status codes are listed in the
@@ -86,8 +96,11 @@ function createPixelHandler(config: HandlerConfig): (request: Request) => Promis
 </ApiEntry>
 
 `@casoon/trackr/server` also exports the building blocks the handler uses: `isBot(request)`,
-`anonymizeIp(ip)`, `stripPii(url)`, `sanitizeProps(props)`, `applyPrivacy(event, config)` and
-`resolvePrivacyConfig(config)`.
+`anonymizeIp(ip)`, `stripPii(url)`, `sanitizeProps(props)`, `applyPrivacy(event, config)`,
+`resolvePrivacyConfig(config)`, `validateEvent(body, options)`,
+`createSessionId({ ip, ua, salt, siteId, anonymizeIp })`, `memorySalt()`, `randomSalt()`,
+`getClientIp(request)`, `getCountry(request, header)`, `hostAllowed(host, domains)` and
+`detectDevice`, `detectBrowser`, `detectOs`.
 
 ## Storage
 

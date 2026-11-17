@@ -58,16 +58,25 @@ export function stripPii(url: string): string {
   }
 }
 
-export async function createSessionId(
-  ip: string,
-  ua: string,
-  date: string,
-): Promise<string> {
-  const input = `${anonymizeIp(ip)}|${ua}|${date}`;
-  const data = new TextEncoder().encode(input);
+/**
+ * Daily session ID: SHA-256 over the secret daily salt, the site, the visitor's IP and
+ * User-Agent, shortened to 16 hex characters. Without the salt, which is deleted after
+ * the day, the ID cannot be traced back to an IP. With `anonymizeIp` the IP is cut to
+ * its network part before hashing.
+ */
+export async function createSessionId(input: {
+  ip: string;
+  ua: string;
+  salt: string;
+  siteId?: string;
+  anonymizeIp?: boolean;
+}): Promise<string> {
+  const ip = input.anonymizeIp ? anonymizeIp(input.ip) : input.ip;
+  const data = new TextEncoder().encode(
+    `${input.salt}|${input.siteId ?? ""}|${ip}|${input.ua}`,
+  );
   const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  const hashArray = new Uint8Array(hashBuffer);
-  return Array.from(hashArray)
+  return Array.from(new Uint8Array(hashBuffer))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("")
     .slice(0, 16);

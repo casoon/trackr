@@ -39,7 +39,7 @@ that signature. In Astro the route has to run on request:
 
 ```ts
 // src/pages/api/track.ts
-import { createHandler } from "@casoon/trackr/server";
+import { createHandler, memorySalt } from "@casoon/trackr/server";
 import { postgres } from "@casoon/trackr/storage/postgres";
 
 export const prerender = false;
@@ -48,13 +48,16 @@ const handler = createHandler({
   storage: postgres(import.meta.env.DATABASE_URL),
   privacy: { anonymizeIp: true, stripPii: true },
   botFilter: true,
+  salt: memorySalt(),
 });
 
 export const POST = async ({ request }) => handler(request);
 ```
 
-Responses: `405` for anything but `POST`, `400` when `type`, `url` or `ts` are missing or have
-the wrong type, `500` when the body is not JSON or storage fails, otherwise `200 OK`. Requests the bot filter rejects
+Responses: `405` for anything but `POST`; `400` with `{ "error", "details" }` when the body
+is not JSON, `type`, `url` or `ts` are missing or wrong, a field is too long or `ts` is not
+within the last 24 hours; `403` for an unknown site or foreign origin (with `resolveSite`);
+`500` when storage fails; otherwise `200 OK`. Requests the bot filter rejects
 also get `200 OK`, but nothing is stored.
 
 ## 3. Create the table
@@ -86,10 +89,10 @@ stores this event (captured by `examples/capture.mjs`, more in the [showcase](..
     "campaign": "october"
   },
   "ts": 1791961200000,
-  "sessionId": "c6c4216a1163582e",
   "device": "desktop",
   "browser": "Safari",
-  "os": "macOS"
+  "os": "macOS",
+  "sessionId": "c4dee26d63506bd5"
 }
 ```
 

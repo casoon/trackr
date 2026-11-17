@@ -9,6 +9,15 @@ export interface Database {
   events: EventsTable;
   links: LinksTable;
   ecommerce_events: EcommerceEventsTable;
+  salts: SaltsTable;
+}
+
+/** Secret daily salt per site for the session hash; rows of past days are deleted. */
+export interface SaltsTable {
+  site_id: string;
+  /** UTC day, YYYY-MM-DD */
+  day: string;
+  salt: string;
 }
 
 export interface SitesTable {
@@ -28,6 +37,8 @@ export interface EventsTable {
   props: Generated<string>;
   /** Unix milliseconds */
   ts: number;
+  /** Daily salted session hash from @casoon/trackr */
+  session_id: string | null;
   created_at: Generated<string>;
 }
 

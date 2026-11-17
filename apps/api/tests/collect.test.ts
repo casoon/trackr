@@ -115,4 +115,45 @@ describe("POST /collect", () => {
     expect(event?.props.utm.source).toBe("github");
     expect(event?.props.utm.campaign).toBe("trackr");
   });
+
+  it("stores a salted session ID, the same for one visitor on one day", async () => {
+    const site = await createDemoSite();
+    const visitor = {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120",
+      "CF-Connecting-IP": "203.0.113.7",
+    };
+    const send = (url: string, headers: Record<string, string>) =>
+      collect(
+        { siteId: site.id, type: "pageview", url, ts: Date.now() },
+        headers,
+      );
+    await send("https://trackr.casoon.de/", visitor);
+    await send("https://trackr.casoon.de/docs", visitor);
+    await send("https://trackr.casoon.de/", {
+      ...visitor,
+      "CF-Connecting-IP": "198.51.100.1",
+    });
+
+    const { results } = await getTestDb()
+      .prepare("SELECT session_id FROM events ORDER BY id")
+      .all<{ session_id: string }>();
+    expect(results).toHaveLength(3);
+    expect(results[0].session_id).toMatch(/^[0-9a-f]{16}$/);
+    expect(results[1].session_id).toBe(results[0].session_id);
+    expect(results[2].session_id).not.toBe(results[0].session_id);
+
+    const salts = await getTestDb().prepare("SELECT site_id FROM salts").all();
+    expect(salts.results).toEqual([{ site_id: site.id }]);
+  });
+
+  it("refuses events older than a day", async () => {
+    const site = await createDemoSite();
+    const res = await collect({
+      siteId: site.id,
+      type: "pageview",
+      url: "https://trackr.casoon.de/",
+      ts: Date.now() - 2 * 24 * 60 * 60 * 1000,
+    });
+    expect(res.status).toBe(400);
+  });
 });

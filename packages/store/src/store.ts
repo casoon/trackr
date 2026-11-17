@@ -23,6 +23,7 @@ export interface NewEvent {
   props?: Record<string, unknown>;
   /** Unix milliseconds */
   ts: number;
+  session_id?: string | null;
 }
 
 export type NewEcommerceEvent = {
@@ -55,6 +56,11 @@ export interface TrackrStore {
   getSite(siteId: string): Promise<Site | null>;
   insertEvent(event: NewEvent): Promise<void>;
   insertEcommerceEvent(event: NewEcommerceEvent): Promise<void>;
+  /**
+   * The secret salt of a site for a UTC day (`YYYY-MM-DD`), created on first use.
+   * Creating one deletes the salts of all days before it. Fits `HandlerConfig.salt`.
+   */
+  salt(siteId: string, day: string): Promise<string>;
   getLink(
     code: string,
     siteId: string,
@@ -95,6 +101,7 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
           referrer: event.referrer || null,
           props: JSON.stringify(event.props || {}),
           ts: event.ts,
+          session_id: event.session_id || null,
         })
         .execute();
     },
@@ -118,6 +125,24 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
           ts: e.ts,
         })
         .execute();
+    },
+
+    async salt(siteId, day) {
+      const created = await db
+        .insertInto("salts")
+        .values({ site_id: siteId, day, salt: randomHex(32) })
+        .onConflict((oc) => oc.columns(["site_id", "day"]).doNothing())
+        .executeTakeFirst();
+      if (Number(created.numInsertedOrUpdatedRows ?? 0) > 0) {
+        await db.deleteFrom("salts").where("day", "<", day).execute();
+      }
+      const row = await db
+        .selectFrom("salts")
+        .select("salt")
+        .where("site_id", "=", siteId)
+        .where("day", "=", day)
+        .executeTakeFirstOrThrow();
+      return row.salt;
     },
 
     async getLink(code, siteId) {
@@ -638,4 +663,10 @@ async function readEcommerce(
       revenue: Number(c.revenue) || 0,
     })),
   };
+}
+
+function randomHex(bytes: number): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
 }

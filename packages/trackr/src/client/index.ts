@@ -91,7 +91,9 @@ function getUtmParams(): Record<string, string> {
 function sendEvent(event: Record<string, unknown>): void {
   if (!config) return;
 
-  const body = JSON.stringify(event);
+  const body = JSON.stringify(
+    config.siteId ? { siteId: config.siteId, ...event } : event,
+  );
 
   if (navigator.sendBeacon) {
     // Use Blob to set Content-Type: application/json — plain string would send as text/plain

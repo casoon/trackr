@@ -5,13 +5,29 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ## [Unreleased]
 
+### Breaking
+
+- **Server:** The session ID needs a salt provider (`salt` in `createHandler()` and `createPixelHandler()`); without one, events carry no session ID. The hash now covers a secret daily salt, the site, the IP and the User-Agent, so it can no longer be traced back to an IP by trying all addresses. Details: [Privacy](https://casoon.github.io/trackr/docs/guides/privacy/).
+- **Server:** `createSessionId()` takes `{ ip, ua, salt, siteId, anonymizeIp }` instead of `(ip, ua, date)`.
+- **Server:** The handler refuses events whose `ts` is not within the last 24 hours, unknown `type` values, overlong fields and nested `props` with `400` and a JSON body listing the fields.
+
 ### Added
+
+- **Server:** `memorySalt()` keeps a random salt per site and day in memory; `randomSalt()` creates one.
+- **Server:** Multi-site: with `resolveSite`, the handler takes `siteId` from the body, refuses unknown sites and requests from foreign origins with `403`, and sets `siteId` on the event. The pixel takes `siteId` as a query parameter.
+- **Client:** `init({ siteId })` sends the site id with every event.
+- **Server:** `country` is filled from the `CF-IPCountry` header (`countryHeader` to change or switch off).
+- **Server:** `validateEvent()`, `getClientIp()`, `getCountry()` and `hostAllowed()` are exported.
+- **Store:** `salt(siteId, day)` keeps the daily salt in the database and deletes earlier days; events store the session ID (migration 0002).
 
 - **Store:** `packages/store` (`@casoon/trackr-store`, not yet published) reads and writes all analytics data through one interface on Postgres and on SQLite / Cloudflare D1, with migrations for both. The API uses it on D1.
 - **Server:** `detectDevice`, `detectBrowser` and `detectOs` are exported from `@casoon/trackr/server`.
 
 ### Changed
 
+- **Server:** The client IP is read from `CF-Connecting-IP` first, then `X-Real-IP`, then `X-Forwarded-For`; `clientIp` replaces the lookup.
+- **Pixel:** The pixel handler detects device, browser and OS like `createHandler()`.
+- **API:** `/collect` and `/pixel.gif` store a salted session ID and validate with `validateEvent()` from the library.
 - **Contributors:** The repository is a pnpm workspace: the library is in `packages/trackr`, the API and dashboard from the former trackr-dashboard repository are in `apps/` under AGPL-3.0-or-later.
 
 ## [0.3.0] - 2026-10-14
