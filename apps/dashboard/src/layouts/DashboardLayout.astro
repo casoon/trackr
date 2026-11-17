@@ -1,0 +1,339 @@
+---
+import { DEMO_SITE_NAME, DEMO_SITE_URL } from '../demo';
+
+interface Props {
+  title: string;
+}
+
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title} - trackr live demo</title>
+    <meta name="description" content={`Live demo of trackr: the visits of ${DEMO_SITE_NAME}, recorded with trackr itself. Read-only.`} />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style is:inline>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        background-attachment: fixed;
+        min-height: 100vh;
+        color: #1d1d1f;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* ─── Webspire: Frosted Glass (glass/frosted) ─────────────────────── */
+      .glass-frosted {
+        --glass-blur: 20px;
+        --glass-opacity: 0.82;
+        --glass-border-opacity: 0.28;
+        background: rgb(255 255 255 / var(--glass-opacity));
+        backdrop-filter: blur(var(--glass-blur)) saturate(180%);
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(180%);
+        border: 1px solid rgb(255 255 255 / var(--glass-border-opacity));
+        box-shadow: 0 4px 30px rgb(0 0 0 / 0.08);
+      }
+      @supports not (backdrop-filter: blur(1px)) {
+        .glass-frosted { background: rgb(240 240 240 / 0.96); }
+      }
+
+      /* ─── Webspire: Skeleton Shimmer (animations/skeleton-shimmer-soft) ── */
+      @keyframes skeleton-shimmer-soft {
+        0%   { background-position: 200% 0; }
+        100% { background-position: -200% 0; }
+      }
+      .skeleton {
+        --skeleton-base: color-mix(in srgb, currentColor 8%, transparent);
+        --skeleton-peak: color-mix(in srgb, white 50%, transparent);
+        border-radius: 8px;
+        background-image: linear-gradient(
+          90deg,
+          var(--skeleton-base) 0%,
+          var(--skeleton-base) 35%,
+          var(--skeleton-peak) 50%,
+          var(--skeleton-base) 65%,
+          var(--skeleton-base) 100%
+        );
+        background-size: 200% 100%;
+        animation: skeleton-shimmer-soft 1800ms linear infinite;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .skeleton { animation: none; background-position: 0 0; }
+      }
+
+      /* ─── Webspire: Fade-in-up entrance (animations/fade-in) ─────────── */
+      .animate-fade-in-up {
+        animation: fade-in-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      @keyframes fade-in-up {
+        from { opacity: 0; transform: translateY(0.75rem); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .animate-fade-in-up { animation: none; }
+      }
+
+      /* ─── Webspire: Stagger children (animations/stagger) ────────────── */
+      .stagger-children > * {
+        --stagger-delay: 55ms;
+        --stagger-duration: 0.5s;
+        opacity: 0;
+        animation: stagger-fade-in var(--stagger-duration) cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      .stagger-children > *:nth-child(1) { animation-delay: calc(var(--stagger-delay) * 0); }
+      .stagger-children > *:nth-child(2) { animation-delay: calc(var(--stagger-delay) * 1); }
+      .stagger-children > *:nth-child(3) { animation-delay: calc(var(--stagger-delay) * 2); }
+      .stagger-children > *:nth-child(4) { animation-delay: calc(var(--stagger-delay) * 3); }
+      @keyframes stagger-fade-in {
+        from { opacity: 0; transform: translateY(0.5rem); }
+        to   { opacity: 1; transform: translateY(0); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .stagger-children > * { animation: none; opacity: 1; }
+      }
+
+      /* ─── Webspire: Subtle pulse (animations/pulse-subtle) ───────────── */
+      .animate-pulse-subtle {
+        --pulse-duration: 2s;
+        --pulse-min-opacity: 0.5;
+        animation: subtle-pulse var(--pulse-duration) ease-in-out infinite;
+      }
+      @keyframes subtle-pulse {
+        0%, 100% { opacity: 1; }
+        50%       { opacity: var(--pulse-min-opacity, 0.5); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .animate-pulse-subtle { animation: none; }
+      }
+
+      /* ─── Layout ──────────────────────────────────────────────────────── */
+      .container {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+
+      .header { margin-bottom: 32px; }
+
+      .header-glass {
+        border-radius: 20px;
+        padding: 20px 28px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .logo {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        color: #1d1d1f;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .logo::before {
+        content: '';
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #667eea, #764ba2);
+      }
+
+      .header-actions {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+
+      /* ─── Metric Cards ────────────────────────────────────────────────── */
+      .metrics-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 20px;
+        margin-bottom: 28px;
+      }
+
+      .metric-card {
+        border-radius: 20px;
+        padding: 24px;
+        transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+                    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .metric-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 16px 48px rgb(0 0 0 / 0.13);
+      }
+
+      .metric-label {
+        font-size: 11px;
+        color: #6e6e73;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        margin-bottom: 10px;
+        font-weight: 600;
+      }
+      .metric-value {
+        font-size: 38px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        color: #1d1d1f;
+        margin-bottom: 6px;
+        font-variant-numeric: tabular-nums;
+      }
+      .metric-change {
+        font-size: 13px;
+        color: #34c759;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .metric-change.negative { color: #ff3b30; }
+
+      /* ─── Live indicator (uses animate-pulse-subtle) ─────────────────── */
+      .live-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 14px;
+        background: rgb(52 199 89 / 0.12);
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #1a7f37;
+        border: 1px solid rgb(52 199 89 / 0.2);
+      }
+      .live-dot {
+        width: 7px;
+        height: 7px;
+        background: #34c759;
+        border-radius: 50%;
+      }
+
+      /* ─── Chart ───────────────────────────────────────────────────────── */
+      .chart-card {
+        border-radius: 20px;
+        padding: 28px 32px;
+        margin-bottom: 28px;
+      }
+      .chart-header {
+        font-size: 18px;
+        font-weight: 600;
+        margin-bottom: 20px;
+        color: #1d1d1f;
+      }
+
+      /* ─── Data tables ─────────────────────────────────────────────────── */
+      .data-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+        gap: 20px;
+        margin-bottom: 28px;
+      }
+      .data-card {
+        border-radius: 20px;
+        padding: 24px;
+      }
+      .data-card-title {
+        font-size: 15px;
+        font-weight: 600;
+        margin-bottom: 16px;
+        color: #1d1d1f;
+      }
+
+      table { width: 100%; border-collapse: collapse; }
+      th {
+        text-align: left;
+        font-size: 11px;
+        color: #8e8e93;
+        text-transform: uppercase;
+        letter-spacing: 0.7px;
+        padding-bottom: 10px;
+        font-weight: 600;
+        border-bottom: 1px solid rgb(0 0 0 / 0.06);
+      }
+      td {
+        padding: 11px 0;
+        font-size: 14px;
+        border-bottom: 1px solid rgb(0 0 0 / 0.04);
+      }
+      tr:last-child td { border-bottom: none; }
+      .table-url { font-weight: 500; color: #1d1d1f; }
+      .table-number { color: #6e6e73; text-align: right; font-variant-numeric: tabular-nums; }
+
+      /* ─── Loading skeleton ────────────────────────────────────────────── */
+      .loading {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 20px;
+        margin-bottom: 28px;
+      }
+      .loading-card {
+        border-radius: 20px;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .sk-label  { height: 11px; width: 40%; }
+      .sk-value  { height: 38px; width: 55%; }
+      .sk-change { height: 11px; width: 30%; }
+
+      .demo-note {
+        border-radius: 14px;
+        padding: 12px 18px;
+        margin-bottom: 24px;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      .demo-note a { color: #4c3a9e; font-weight: 600; }
+
+      /* ─── Responsive ──────────────────────────────────────────────────── */
+      @media (max-width: 768px) {
+        .metrics-grid  { grid-template-columns: 1fr 1fr; }
+        .data-grid     { grid-template-columns: 1fr; }
+        .header-glass  { flex-direction: column; gap: 14px; align-items: flex-start; }
+        .metric-value  { font-size: 30px; }
+      }
+      @media (max-width: 480px) {
+        .metrics-grid { grid-template-columns: 1fr; }
+        .container    { padding: 16px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header class="header animate-fade-in-up">
+        <div class="header-glass glass-frosted">
+          <div class="logo">trackr</div>
+          <div class="header-actions">
+            <div class="live-badge">
+              <span class="live-dot animate-pulse-subtle"></span>
+              Live
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <p class="demo-note glass-frosted">
+        <strong>Live demo</strong> – these are the real visits of
+        <a href={DEMO_SITE_URL}>{DEMO_SITE_NAME}</a>, the trackr homepage, recorded with trackr
+        itself. Read-only: no sign-in, no site management, no cookies.
+      </p>
+
+      <slot />
+    </div>
+
+    <script>
+      import Alpine from 'alpinejs';
+      window.Alpine = Alpine;
+      Alpine.start();
+    </script>
+  </body>
+</html>

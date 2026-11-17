@@ -1,0 +1,28 @@
+{
+  "name": "@trackr/api",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Trackr Analytics API - Hono Worker",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "tsup",
+    "deploy": "wrangler deploy",
+    "cf-typegen": "wrangler types",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
+  },
+  "dependencies": {
+    "@trackr/shared": "workspace:*",
+    "hono": "^4.7.10"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250110.0",
+    "@vitest/coverage-v8": "^4.1.2",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.2",
+    "wrangler": "^4.51.0"
+  }
+}

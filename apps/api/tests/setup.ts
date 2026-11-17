@@ -1,0 +1,69 @@
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
+import { getPlatformProxy } from "wrangler";
+import { TEST_PERSIST_DIR } from "./globalSetup";
+
+export const DEMO_SITE_ID = "2addac0b-14f6-4118-8bf5-36389b2c0c6f";
+
+let proxy: Awaited<
+	ReturnType<typeof getPlatformProxy<{ DB: D1Database }>>
+> | null = null;
+
+beforeAll(async () => {
+	// Local bindings only: the D1 binding has no `remote` flag, and the state
+	// directory is the one the migrations were applied to in globalSetup
+	// (`--persist-to` writes to <dir>/v3, getPlatformProxy reads the path as given).
+	proxy = await getPlatformProxy<{ DB: D1Database }>({
+		persist: { path: join(TEST_PERSIST_DIR, "v3") },
+	});
+});
+
+afterAll(async () => {
+	await proxy?.dispose();
+	proxy = null;
+});
+
+async function cleanDb() {
+	const db = getTestDb();
+	// Keep the demo site row from migration 0002, drop everything else
+	await db.batch([
+		db.prepare("DELETE FROM links"),
+		db.prepare("DELETE FROM events"),
+		db.prepare("DELETE FROM ecommerce_events"),
+		db.prepare("DELETE FROM sites WHERE id != ?").bind(DEMO_SITE_ID),
+	]);
+}
+
+beforeEach(cleanDb);
+afterEach(cleanDb);
+
+export function getTestDb(): D1Database {
+	if (!proxy) throw new Error("Local D1 not initialised");
+	return proxy.env.DB;
+}
+
+export function demoEnv() {
+	return { DB: getTestDb(), DEMO_SITE_ID };
+}
+
+type SiteRow = { id: string; name: string; domain: string; created_at: string };
+
+export async function createDemoSite(): Promise<SiteRow> {
+	const site = await getTestDb()
+		.prepare("SELECT * FROM sites WHERE id = ?")
+		.bind(DEMO_SITE_ID)
+		.first<SiteRow>();
+	if (!site) throw new Error("Demo site missing: migration 0002 not applied");
+	return site;
+}
+
+export async function createOtherSite(): Promise<SiteRow> {
+	const site = await getTestDb()
+		.prepare(
+			"INSERT INTO sites (id, name, domain) VALUES (?, 'Other', 'other.example.com') RETURNING *",
+		)
+		.bind(crypto.randomUUID())
+		.first<SiteRow>();
+	if (!site) throw new Error("Insert failed");
+	return site;
+}

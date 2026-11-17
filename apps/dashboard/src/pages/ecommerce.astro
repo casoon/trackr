@@ -1,0 +1,111 @@
+---
+import DashboardLayout from '../layouts/DashboardLayout.astro';
+import { API_URL, DEMO_SITE_ID, DEMO_SITE_NAME } from '../demo';
+
+const siteId = DEMO_SITE_ID;
+const apiUrl = API_URL;
+const siteName = DEMO_SITE_NAME;
+---
+<DashboardLayout title="E-Commerce">
+  <div x-data="ecom()">
+    <div style="display: flex; gap: 1rem; margin-bottom: 2rem; align-items: center;">
+      <a href="/" class="btn-back">← Back</a>
+      <div x-show="siteName" style="color: white; font-size: 1.25rem; font-weight: 600;">
+        <span x-text="siteName"></span> - E-Commerce
+      </div>
+    </div>
+    <div x-show="loading" class="loading stagger-children">
+      <template x-for="i in 4" :key="i">
+        <div class="loading-card glass-frosted">
+          <div class="sk-label skeleton"></div>
+          <div class="sk-value skeleton"></div>
+        </div>
+      </template>
+    </div>
+    <div x-show="!loading" class="animate-fade-in-up">
+      <div class="metrics-grid stagger-children">
+        <div class="metric-card glass-frosted">
+          <div class="metric-label">Revenue</div>
+          <div class="metric-value" x-text="formatCurrency(data.overview?.total_revenue || 0)"></div>
+        </div>
+        <div class="metric-card glass-frosted">
+          <div class="metric-label">Orders</div>
+          <div class="metric-value" x-text="data.overview?.orders || 0"></div>
+        </div>
+        <div class="metric-card glass-frosted">
+          <div class="metric-label">Avg Order</div>
+          <div class="metric-value" x-text="formatCurrency(data.overview?.avg_order_value || 0)"></div>
+        </div>
+        <div class="metric-card glass-frosted">
+          <div class="metric-label">Products Viewed</div>
+          <div class="metric-value" x-text="data.overview?.products_viewed || 0"></div>
+        </div>
+      </div>
+      <div class="glass-frosted" style="padding: 2rem; border-radius: 20px; margin: 1.5rem 0;">
+        <h3>Top Products</h3>
+        <table>
+          <thead><tr><th>Product</th><th>Revenue</th><th>Sales</th></tr></thead>
+          <tbody>
+            <template x-for="p in data.top_products?.slice(0,10) || []" :key="p.product_id">
+              <tr>
+                <td x-text="p.product_name"></td>
+                <td x-text="formatCurrency(p.revenue)"></td>
+                <td x-text="p.purchases"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <script define:vars={{ siteId, apiUrl, siteName }}>
+    // define:vars wraps this script in a function scope; Alpine needs a global.
+    window.ecom = function ecom() {
+      return {
+        siteId,
+        siteName,
+        data: {},
+        loading: true,
+        apiUrl,
+        async init() {
+          await this.fetch();
+        },
+        async fetch() {
+          try {
+            const to = Date.now();
+            const from = to - 30 * 24 * 60 * 60 * 1000;
+            this.data = await (await fetch(`${this.apiUrl}/ecommerce/${this.siteId}?from=${from}&to=${to}`)).json();
+            this.loading = false;
+          } catch (e) {
+            console.error(e);
+            this.loading = false;
+          }
+        },
+        formatCurrency(n) {
+          return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n);
+        }
+      }
+    }
+  </script>
+  <style>
+    .btn-back {
+      background: rgba(255,255,255,0.2);
+      color: white;
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      text-decoration: none;
+      font-weight: 500;
+      transition: background 0.2s;
+    }
+    .btn-back:hover { background: rgba(255,255,255,0.32); }
+    .loading {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 20px;
+      margin-bottom: 28px;
+    }
+    .loading-card { border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+    .sk-label  { height: 11px; width: 40%; border-radius: 4px; }
+    .sk-value  { height: 38px; width: 55%; border-radius: 6px; }
+  </style>
+</DashboardLayout>

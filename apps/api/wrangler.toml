@@ -1,0 +1,15 @@
+name = "trackr-api"
+main = "./dist/index.js"
+compatibility_date = "2025-11-28"
+compatibility_flags = ["nodejs_compat"]
+
+# D1 database "trackr" (account CASOON). Schema: apps/api/migrations/.
+[[d1_databases]]
+binding = "DB"
+database_name = "trackr"
+database_id = "85f55583-90b1-453a-b035-8fcbd9a6a95c"
+migrations_dir = "migrations"
+
+[vars]
+# Only this site (trackr.casoon.de) is accepted by ingest and read endpoints.
+DEMO_SITE_ID = "2addac0b-14f6-4118-8bf5-36389b2c0c6f"

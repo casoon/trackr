@@ -1,0 +1,437 @@
+---
+import DashboardLayout from '../layouts/DashboardLayout.astro';
+import { API_URL, DEMO_SITE_ID, DEMO_SITE_NAME } from '../demo';
+
+const siteId = DEMO_SITE_ID;
+const apiUrl = API_URL;
+const siteName = DEMO_SITE_NAME;
+---
+
+<DashboardLayout title="Traffic Sources">
+  <div x-data="trafficSources()">
+    <!-- Header -->
+    <div style="display: flex; gap: 1rem; margin-bottom: 2rem; align-items: center;">
+      <a href="/" class="btn-back">← Back to Dashboard</a>
+      <div class="site-name" x-show="siteName" style="color: white; font-size: 1.25rem; font-weight: 600;">
+        <span x-text="siteName"></span> - Traffic Sources
+      </div>
+    </div>
+
+    <div x-show="loading" class="loading">Loading traffic sources...</div>
+
+    <div x-show="!loading">
+      <!-- Geographic Map -->
+      <div class="map-card glass-frosted">
+        <h2>Geographic Distribution</h2>
+        <div id="map" style="height: 400px; border-radius: 12px; overflow: hidden;"></div>
+        
+        <!-- Top Countries List -->
+        <div class="countries-grid">
+          <template x-for="country in stats.countries?.slice(0, 10) || []" :key="country.country">
+            <div class="country-item">
+              <div class="country-flag" x-text="getCountryFlag(country.country)"></div>
+              <div class="country-info">
+                <div class="country-name" x-text="country.country"></div>
+                <div class="country-stats">
+                  <span x-text="formatNumber(country.visitors)"></span> visitors
+                  <span class="percentage" x-text="`(${getPercentage(country.visitors)}%)`"></span>
+                </div>
+              </div>
+              <div class="country-bar">
+                <div class="bar-fill" :style="`width: ${getPercentage(country.visitors)}%`"></div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Referrer Analysis -->
+      <div class="data-grid">
+        <!-- Referrer Sources -->
+        <div class="data-card glass-frosted">
+          <div class="card-header">
+            <h3>Referrer Sources</h3>
+            <select x-model="referrerFilter" @change="filterReferrers">
+              <option value="all">All Sources</option>
+              <option value="search">Search Engines</option>
+              <option value="social">Social Media</option>
+              <option value="direct">Direct</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Type</th>
+                <th style="text-align: right;">Visitors</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="source in filteredReferrers" :key="source.source">
+                <tr>
+                  <td class="table-url">
+                    <span class="source-icon" x-text="getSourceIcon(source.type)"></span>
+                    <span x-text="source.source"></span>
+                  </td>
+                  <td><span class="badge" :class="`badge-${source.type}`" x-text="source.type"></span></td>
+                  <td class="table-number" x-text="formatNumber(source.visitors)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- UTM Campaigns -->
+        <div class="data-card glass-frosted">
+          <div class="card-header">
+            <h3>UTM Campaigns</h3>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Campaign</th>
+                <th>Source</th>
+                <th>Medium</th>
+                <th style="text-align: right;">Visitors</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="campaign in stats.utm_campaigns?.slice(0, 10) || []" :key="campaign.campaign">
+                <tr>
+                  <td class="table-url" x-text="campaign.campaign || '(not set)'"></td>
+                  <td><span class="badge badge-utm" x-text="campaign.source || '-'"></span></td>
+                  <td><span class="badge badge-utm" x-text="campaign.medium || '-'"></span></td>
+                  <td class="table-number" x-text="formatNumber(campaign.visitors)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Source Type Distribution -->
+      <div class="chart-card glass">
+        <h3>Source Type Distribution</h3>
+        <canvas id="sourceTypeChart" style="max-height: 300px;"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script define:vars={{ siteId, apiUrl, siteName }}>
+    // define:vars wraps this script in a function scope; Alpine needs a global.
+    window.trafficSources = function trafficSources() {
+      // Chart.js instance stays outside Alpine's reactive proxy
+      let chart = null;
+      return {
+        siteId: siteId,
+        siteName,
+        stats: {},
+        loading: true,
+        map: null,
+        referrerFilter: 'all',
+        filteredReferrers: [],
+        apiUrl,
+
+        async init() {
+          await this.fetchStats();
+          this.initMap();
+          this.initChart();
+          this.filterReferrers();
+        },
+
+        async fetchStats(range = '30d') {
+          try {
+            const ranges = {
+              '7d': 7 * 24 * 60 * 60 * 1000,
+              '30d': 30 * 24 * 60 * 60 * 1000,
+              '90d': 90 * 24 * 60 * 60 * 1000,
+            };
+
+            const to = Date.now();
+            const from = to - ranges[range];
+
+            const response = await fetch(`${this.apiUrl}/stats/${this.siteId}?from=${from}&to=${to}`);
+            this.stats = await response.json();
+            this.loading = false;
+
+            if (this.map) this.updateMap();
+            if (chart) this.updateChart();
+            this.filterReferrers();
+          } catch (error) {
+            console.error('Failed to fetch stats:', error);
+            this.loading = false;
+          }
+        },
+
+        initMap() {
+          // Simple world map visualization with country highlights
+          const mapContainer = document.getElementById('map');
+          if (!mapContainer) return;
+
+          mapContainer.innerHTML = '<div style="display: flex; align-items: center; justify-content: center; height: 100%; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; font-size: 1.25rem;">Geographic visualization - Map integration coming soon</div>';
+        },
+
+        updateMap() {
+          // Update map with country data
+        },
+
+        initChart() {
+          const ctx = document.getElementById('sourceTypeChart');
+          if (!ctx) return;
+
+          const sourceTypes = this.categorizeReferrers();
+          
+          chart = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+              labels: Object.keys(sourceTypes),
+              datasets: [{
+                data: Object.values(sourceTypes),
+                backgroundColor: [
+                  '#667eea',
+                  '#fc8181',
+                  '#48bb78',
+                  '#ed8936',
+                  '#9f7aea'
+                ],
+                borderWidth: 0
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: true,
+              plugins: {
+                legend: {
+                  position: 'right'
+                }
+              }
+            }
+          });
+        },
+
+        updateChart() {
+          if (!chart) return;
+          const sourceTypes = this.categorizeReferrers();
+          chart.data.labels = Object.keys(sourceTypes);
+          chart.data.datasets[0].data = Object.values(sourceTypes);
+          chart.update();
+        },
+
+        categorizeReferrers() {
+          const sources = this.stats.sources || [];
+          const types = { search: 0, social: 0, direct: 0, other: 0 };
+          
+          sources.forEach(source => {
+            const type = this.getReferrerType(source.source);
+            types[type] = (types[type] || 0) + source.visitors;
+          });
+
+          return types;
+        },
+
+        getReferrerType(referrer) {
+          if (!referrer || referrer === 'direct') return 'direct';
+          
+          const searchEngines = ['google', 'bing', 'yahoo', 'duckduckgo', 'baidu'];
+          const socialMedia = ['facebook', 'twitter', 'linkedin', 'instagram', 'reddit', 'tiktok'];
+          
+          const lower = referrer.toLowerCase();
+          
+          if (searchEngines.some(engine => lower.includes(engine))) return 'search';
+          if (socialMedia.some(social => lower.includes(social))) return 'social';
+          
+          return 'other';
+        },
+
+        filterReferrers() {
+          const sources = this.stats.sources || [];
+          
+          this.filteredReferrers = sources.map(source => ({
+            ...source,
+            type: this.getReferrerType(source.source)
+          })).filter(source => {
+            if (this.referrerFilter === 'all') return true;
+            return source.type === this.referrerFilter;
+          });
+        },
+
+        getSourceIcon(type) {
+          const icons = {
+            search: '🔍',
+            social: '📱',
+            direct: '🌐',
+            other: '🔗'
+          };
+          return icons[type] || '🔗';
+        },
+
+        getCountryFlag(code) {
+          if (!code) return '';
+          const codePoints = code.toUpperCase().split('').map(char =>
+            127397 + char.charCodeAt()
+          );
+          return String.fromCodePoint(...codePoints);
+        },
+
+        formatNumber(num) {
+          if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`;
+          if (num >= 1000) return `${(num / 1000).toFixed(1)}k`;
+          return num.toString();
+        },
+
+        getPercentage(value) {
+          const total = (this.stats.countries || []).reduce((sum, c) => sum + c.visitors, 0);
+          if (!total) return 0;
+          return ((value / total) * 100).toFixed(1);
+        }
+      }
+    }
+  </script>
+
+  <style>
+    .btn-back {
+      background: rgba(255,255,255,0.2);
+      color: white;
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      text-decoration: none;
+      font-weight: 500;
+      transition: all 0.2s;
+    }
+    .btn-back:hover {
+      background: rgba(255,255,255,0.3);
+    }
+
+    .map-card {
+      padding: 2rem;
+      border-radius: 16px;
+      margin-bottom: 2rem;
+    }
+
+    .map-card h2 {
+      margin-bottom: 1.5rem;
+      font-size: 1.5rem;
+      font-weight: 600;
+    }
+
+    .countries-grid {
+      display: grid;
+      gap: 1rem;
+      margin-top: 2rem;
+    }
+
+    .country-item {
+      display: grid;
+      grid-template-columns: 40px 1fr 200px;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.75rem;
+      background: rgba(0,0,0,0.02);
+      border-radius: 8px;
+    }
+
+    .country-flag {
+      font-size: 2rem;
+    }
+
+    .country-info {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .country-name {
+      font-weight: 600;
+      color: #1a202c;
+    }
+
+    .country-stats {
+      font-size: 0.875rem;
+      color: #718096;
+    }
+
+    .percentage {
+      color: #667eea;
+      font-weight: 500;
+    }
+
+    .country-bar {
+      background: rgba(0,0,0,0.05);
+      height: 8px;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      background: linear-gradient(90deg, #667eea, #764ba2);
+      height: 100%;
+      transition: width 0.3s;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+
+    .card-header h3 {
+      font-size: 1.125rem;
+      font-weight: 600;
+    }
+
+    .card-header select {
+      padding: 0.5rem;
+      border-radius: 6px;
+      border: 1px solid #e2e8f0;
+      background: white;
+      font-size: 0.875rem;
+    }
+
+    .source-icon {
+      margin-right: 0.5rem;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.75rem;
+      border-radius: 12px;
+      font-size: 0.75rem;
+      font-weight: 500;
+      text-transform: capitalize;
+    }
+
+    .badge-search {
+      background: #bee3f8;
+      color: #2c5282;
+    }
+
+    .badge-social {
+      background: #fbb6ce;
+      color: #97266d;
+    }
+
+    .badge-direct {
+      background: #c6f6d5;
+      color: #22543d;
+    }
+
+    .badge-other {
+      background: #e2e8f0;
+      color: #4a5568;
+    }
+
+    .badge-utm {
+      background: #faf089;
+      color: #744210;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 4rem;
+      color: white;
+      font-size: 1.25rem;
+    }
+  </style>
+</DashboardLayout>

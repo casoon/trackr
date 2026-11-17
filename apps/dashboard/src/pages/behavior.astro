@@ -1,0 +1,337 @@
+---
+import DashboardLayout from '../layouts/DashboardLayout.astro';
+import { API_URL, DEMO_SITE_ID, DEMO_SITE_NAME } from '../demo';
+
+const siteId = DEMO_SITE_ID;
+const apiUrl = API_URL;
+const siteName = DEMO_SITE_NAME;
+---
+
+<DashboardLayout title="User Behavior">
+  <div x-data="behaviorAnalytics()">
+    <!-- Header -->
+    <div style="display: flex; gap: 1rem; margin-bottom: 2rem; align-items: center;">
+      <a href="/" class="btn-back">← Back to Dashboard</a>
+      <div class="site-name" x-show="siteName" style="color: white; font-size: 1.25rem; font-weight: 600;">
+        <span x-text="siteName"></span> - User Behavior
+      </div>
+    </div>
+
+    <div x-show="loading" class="loading stagger-children">
+      <template x-for="i in 4" :key="i">
+        <div class="loading-card glass-frosted">
+          <div class="sk-label skeleton"></div>
+          <div class="sk-value skeleton"></div>
+          <div class="sk-change skeleton"></div>
+        </div>
+      </template>
+    </div>
+
+    <div x-show="!loading" class="animate-fade-in-up">
+      <!-- Engagement Overview -->
+      <div class="metrics-grid stagger-children">
+        <div class="metric-card glass-frosted">
+          <div class="metric-label">Avg Scroll Depth</div>
+          <div class="metric-value" x-text="`${behavior.engagement?.avg_scroll_depth || 0}%`"></div>
+          <div class="metric-change">How far users scroll</div>
+        </div>
+
+        <div class="metric-card glass-frosted">
+          <div class="metric-label">Avg Time on Page</div>
+          <div class="metric-value" x-text="formatTime(behavior.engagement?.avg_engagement_time || 0)"></div>
+          <div class="metric-change">Per pageview</div>
+        </div>
+
+        <div class="metric-card glass-frosted">
+          <div class="metric-label">Deep Scrolls</div>
+          <div class="metric-value" x-text="formatNumber(behavior.engagement?.deep_scrolls || 0)"></div>
+          <div class="metric-change">75%+ scroll depth</div>
+        </div>
+
+        <div class="metric-card glass-frosted">
+          <div class="metric-label">Custom Events</div>
+          <div class="metric-value" x-text="formatNumber(getTotalEvents())"></div>
+          <div class="metric-change" x-text="`${(behavior.custom_events || []).length} types`"></div>
+        </div>
+      </div>
+
+      <!-- Entry & Exit Pages -->
+      <div class="data-grid">
+        <div class="data-card glass-frosted">
+          <h3>Top Entry Pages</h3>
+          <p class="card-desc">Where users start their journey</p>
+          <table>
+            <thead>
+              <tr>
+                <th>Page</th>
+                <th style="text-align: right;">Entries</th>
+                <th style="text-align: right;">Entry Rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="page in behavior.entry_pages?.slice(0, 10) || []" :key="page.url">
+                <tr>
+                  <td class="table-url" x-text="page.url"></td>
+                  <td class="table-number" x-text="formatNumber(page.entries)"></td>
+                  <td class="table-number" x-text="`${page.entry_rate}%`"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="data-card glass-frosted">
+          <h3>Top Exit Pages</h3>
+          <p class="card-desc">Where users leave your site</p>
+          <table>
+            <thead>
+              <tr>
+                <th>Page</th>
+                <th style="text-align: right;">Exits</th>
+                <th style="text-align: right;">Exit Rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="page in behavior.exit_pages?.slice(0, 10) || []" :key="page.url">
+                <tr>
+                  <td class="table-url" x-text="page.url"></td>
+                  <td class="table-number" x-text="formatNumber(page.exits)"></td>
+                  <td class="table-number" x-text="`${page.exit_rate}%`"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Bounce Analysis -->
+      <div class="glass" style="padding: 2rem; border-radius: 16px; margin-bottom: 2rem;">
+        <h3>Bounce Rate by Page</h3>
+        <p class="card-desc">Pages with highest bounce rates (min. 10 sessions)</p>
+        <table style="margin-top: 1.5rem;">
+          <thead>
+            <tr>
+              <th>Page</th>
+              <th style="text-align: right;">Sessions</th>
+              <th style="text-align: right;">Bounced</th>
+              <th style="text-align: right;">Bounce Rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="page in behavior.bounce_rates?.slice(0, 10) || []" :key="page.url">
+              <tr>
+                <td class="table-url" x-text="page.url"></td>
+                <td class="table-number" x-text="formatNumber(page.total_sessions)"></td>
+                <td class="table-number" x-text="formatNumber(page.bounced_sessions)"></td>
+                <td class="table-number">
+                  <span 
+                    :class="page.bounce_rate > 70 ? 'badge badge-high' : page.bounce_rate > 50 ? 'badge badge-medium' : 'badge badge-low'"
+                    x-text="`${page.bounce_rate}%`"
+                  ></span>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Page Flow -->
+      <div class="glass" style="padding: 2rem; border-radius: 16px; margin-bottom: 2rem;">
+        <h3>Page Flow</h3>
+        <p class="card-desc">Most common navigation paths</p>
+        <div class="flow-container">
+          <template x-for="flow in behavior.page_flow?.slice(0, 15) || []" :key="`${flow.from}-${flow.to}`">
+            <div class="flow-item">
+              <div class="flow-from" x-text="flow.from"></div>
+              <div class="flow-arrow">
+                <span x-text="`${formatNumber(flow.count)} →`"></span>
+              </div>
+              <div class="flow-to" x-text="flow.to"></div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Custom Events -->
+      <div class="glass" style="padding: 2rem; border-radius: 16px;">
+        <h3>Custom Events</h3>
+        <p class="card-desc">Track button clicks, form submits, and custom interactions</p>
+        <table style="margin-top: 1.5rem;">
+          <thead>
+            <tr>
+              <th>Event Name</th>
+              <th style="text-align: right;">Total Triggers</th>
+              <th style="text-align: right;">Unique Users</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="event in behavior.custom_events || []" :key="event.name">
+              <tr>
+                <td>
+                  <span class="event-icon">⚡</span>
+                  <span x-text="event.name"></span>
+                </td>
+                <td class="table-number" x-text="formatNumber(event.count)"></td>
+                <td class="table-number" x-text="formatNumber(event.unique)"></td>
+              </tr>
+            </template>
+            <tr x-show="!behavior.custom_events || behavior.custom_events.length === 0">
+              <td colspan="3" style="text-align: center; padding: 2rem; color: #718096;">
+                No custom events tracked yet. Add trackr.track('event_name') to your site.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script define:vars={{ siteId, apiUrl, siteName }}>
+    // define:vars wraps this script in a function scope; Alpine needs a global.
+    window.behaviorAnalytics = function behaviorAnalytics() {
+      return {
+        siteId: siteId,
+        siteName,
+        behavior: {},
+        loading: true,
+        apiUrl,
+
+        async init() {
+          await this.fetchBehavior();
+        },
+
+        async fetchBehavior(range = '30d') {
+          try {
+            const ranges = {
+              '7d': 7 * 24 * 60 * 60 * 1000,
+              '30d': 30 * 24 * 60 * 60 * 1000,
+              '90d': 90 * 24 * 60 * 60 * 1000,
+            };
+
+            const to = Date.now();
+            const from = to - ranges[range];
+
+            const response = await fetch(`${this.apiUrl}/behavior/${this.siteId}?from=${from}&to=${to}`);
+            this.behavior = await response.json();
+            this.loading = false;
+          } catch (error) {
+            console.error('Failed to fetch behavior:', error);
+            this.loading = false;
+          }
+        },
+
+        getTotalEvents() {
+          return (this.behavior.custom_events || []).reduce((sum, e) => sum + e.count, 0);
+        },
+
+        formatNumber(num) {
+          if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`;
+          if (num >= 1000) return `${(num / 1000).toFixed(1)}k`;
+          return num.toString();
+        },
+
+        formatTime(seconds) {
+          if (!seconds) return '0s';
+          const mins = Math.floor(seconds / 60);
+          const secs = seconds % 60;
+          if (mins > 0) return `${mins}m ${secs}s`;
+          return `${secs}s`;
+        }
+      }
+    }
+  </script>
+
+  <style>
+    .btn-back {
+      background: rgba(255,255,255,0.2);
+      color: white;
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      text-decoration: none;
+      font-weight: 500;
+      transition: all 0.2s;
+    }
+    .btn-back:hover {
+      background: rgba(255,255,255,0.3);
+    }
+
+    .card-desc {
+      color: #718096;
+      font-size: 0.875rem;
+      margin-bottom: 1rem;
+    }
+
+    .flow-container {
+      display: grid;
+      gap: 0.75rem;
+      margin-top: 1.5rem;
+    }
+
+    .flow-item {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 1rem;
+      align-items: center;
+      padding: 0.75rem;
+      background: rgba(0,0,0,0.02);
+      border-radius: 8px;
+    }
+
+    .flow-from, .flow-to {
+      font-size: 0.875rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .flow-from {
+      text-align: right;
+      color: #667eea;
+      font-weight: 500;
+    }
+
+    .flow-to {
+      color: #764ba2;
+      font-weight: 500;
+    }
+
+    .flow-arrow {
+      color: #a0aec0;
+      font-weight: 600;
+      font-size: 0.875rem;
+    }
+
+    .event-icon {
+      margin-right: 0.5rem;
+    }
+
+    .badge {
+      padding: 0.25rem 0.75rem;
+      border-radius: 12px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .badge-high {
+      background: #fed7d7;
+      color: #c53030;
+    }
+
+    .badge-medium {
+      background: #feebc8;
+      color: #c05621;
+    }
+
+    .badge-low {
+      background: #c6f6d5;
+      color: #22543d;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 4rem;
+      color: white;
+      font-size: 1.25rem;
+    }
+  </style>
+</DashboardLayout>

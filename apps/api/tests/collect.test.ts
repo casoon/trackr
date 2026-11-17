@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import app from "../src/index";
+import { createDemoSite, createOtherSite, demoEnv, getTestDb } from "./setup";
+
+function collect(
+	body: unknown,
+	headers: Record<string, string> = {},
+	env: Record<string, unknown> = demoEnv(),
+) {
+	return app.fetch(
+		new Request("http://localhost/collect", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", ...headers },
+			body: JSON.stringify(body),
+		}),
+		env,
+	);
+}
+
+async function getStoredEvent(siteId: string) {
+	const row = await getTestDb()
+		.prepare("SELECT * FROM events WHERE site_id = ?")
+		.bind(siteId)
+		.first<{ type: string; props: string }>();
+	return row ? { ...row, props: JSON.parse(row.props) } : null;
+}
+
+describe("POST /collect", () => {
+	it("returns 400 when siteId is missing", async () => {
+		const res = await collect({
+			type: "pageview",
+			url: "/home",
+			ts: Date.now(),
+		});
+		expect(res.status).toBe(400);
+		const body = await res.json();
+		expect(body.error).toBe("Validation failed");
+	});
+
+	it("returns 403 for a site other than the demo site", async () => {
+		const other = await createOtherSite();
+		const res = await collect({
+			siteId: other.id,
+			type: "pageview",
+			url: "https://other.example.com/",
+			ts: Date.now(),
+		});
+		expect(res.status).toBe(403);
+		const { results: rows } = await getTestDb()
+			.prepare("SELECT id FROM events")
+			.all();
+		expect(rows.length).toBe(0);
+	});
+
+	it("returns 403 when DEMO_SITE_ID is not configured", async () => {
+		const site = await createDemoSite();
+		const res = await collect(
+			{
+				siteId: site.id,
+				type: "pageview",
+				url: "https://trackr.casoon.de/",
+				ts: Date.now(),
+			},
+			{},
+			{},
+		);
+		expect(res.status).toBe(403);
+	});
+
+	it("returns 403 when domain does not match the demo site", async () => {
+		const site = await createDemoSite();
+		const res = await collect({
+			siteId: site.id,
+			type: "pageview",
+			url: "https://evil.com/page",
+			ts: Date.now(),
+		});
+		expect(res.status).toBe(403);
+	});
+
+	it("accepts a valid pageview and stores it", async () => {
+		const site = await createDemoSite();
+		const res = await collect(
+			{
+				siteId: site.id,
+				type: "pageview",
+				url: "https://trackr.casoon.de/",
+				ts: Date.now(),
+			},
+			{ "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120" },
+		);
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.ok).toBe(true);
+
+		const event = await getStoredEvent(site.id);
+		expect(event).not.toBeNull();
+		expect(event?.type).toBe("pageview");
+		expect(event?.props.device.browser).toBe("Chrome");
+		expect(event?.props.device.os).toBe("Windows");
+	});
+
+	it("stores UTM parameters", async () => {
+		const site = await createDemoSite();
+		const res = await collect({
+			siteId: site.id,
+			type: "pageview",
+			url: "https://trackr.casoon.de/",
+			utm: { source: "github", medium: "readme", campaign: "trackr" },
+			ts: Date.now(),
+		});
+		expect(res.status).toBe(200);
+
+		const event = await getStoredEvent(site.id);
+		expect(event?.props.utm.source).toBe("github");
+		expect(event?.props.utm.campaign).toBe("trackr");
+	});
+});
