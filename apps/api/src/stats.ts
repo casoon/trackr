@@ -2,13 +2,19 @@
 type Row = Record<string, any>;
 
 // Bound parameters: ?1 site id, ?2 from (ms), ?3 to (ms) — ts is Unix milliseconds
-export async function getStats(db: D1Database, siteId: string, from: number, to: number) {
+export async function getStats(
+  db: D1Database,
+  siteId: string,
+  from: number,
+  to: number,
+) {
   const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
 
   // All queries in one round trip
   const results = await db.batch<Row>([
     // Overview metrics
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         COUNT(DISTINCT CASE WHEN type = 'pageview' THEN ts || url END) as visitors,
         COUNT(*) as pageviews,
@@ -21,9 +27,11 @@ export async function getStats(db: D1Database, siteId: string, from: number, to:
       WHERE site_id = ?1
         AND ts >= ?2
         AND ts <= ?3
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Bounce rate
-    db.prepare(`
+    db
+      .prepare(`
       WITH sessions AS (
         SELECT ts, url, COUNT(*) as page_count
         FROM events
@@ -36,9 +44,11 @@ export async function getStats(db: D1Database, siteId: string, from: number, to:
       SELECT
         COALESCE(COUNT(CASE WHEN page_count = 1 THEN 1 END) * 1.0 / NULLIF(COUNT(*), 0) * 100, 0) as bounce_rate
       FROM sessions
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Timeseries data (daily)
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         strftime('%Y-%m-%d', ts / 1000, 'unixepoch') as date,
         COUNT(DISTINCT CASE WHEN type = 'pageview' THEN ts || url END) as visitors,
@@ -49,9 +59,11 @@ export async function getStats(db: D1Database, siteId: string, from: number, to:
         AND ts <= ?3
       GROUP BY date
       ORDER BY date ASC
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Top pages
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         url,
         COUNT(DISTINCT ts) as visitors,
@@ -68,9 +80,11 @@ export async function getStats(db: D1Database, siteId: string, from: number, to:
       GROUP BY url
       ORDER BY visitors DESC
       LIMIT 10
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Top countries
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         json_extract(props, '$.country') as country,
         COUNT(DISTINCT ts) as visitors
@@ -82,9 +96,11 @@ export async function getStats(db: D1Database, siteId: string, from: number, to:
       GROUP BY country
       ORDER BY visitors DESC
       LIMIT 10
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Device breakdown
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         COALESCE(json_extract(props, '$.device.type'), 'unknown') as device,
         COUNT(DISTINCT ts) as visitors
@@ -95,9 +111,11 @@ export async function getStats(db: D1Database, siteId: string, from: number, to:
         AND type = 'pageview'
       GROUP BY device
       ORDER BY visitors DESC
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Browser breakdown
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         COALESCE(json_extract(props, '$.device.browser'), 'Other') as browser,
         COUNT(DISTINCT ts) as visitors
@@ -108,9 +126,11 @@ export async function getStats(db: D1Database, siteId: string, from: number, to:
         AND type = 'pageview'
       GROUP BY browser
       ORDER BY visitors DESC
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // OS breakdown
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         COALESCE(json_extract(props, '$.device.os'), 'Other') as os,
         COUNT(DISTINCT ts) as visitors
@@ -121,9 +141,11 @@ export async function getStats(db: D1Database, siteId: string, from: number, to:
         AND type = 'pageview'
       GROUP BY os
       ORDER BY visitors DESC
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Sources (referrers)
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         COALESCE(referrer, 'direct') as source,
         COUNT(DISTINCT ts) as visitors
@@ -135,9 +157,11 @@ export async function getStats(db: D1Database, siteId: string, from: number, to:
       GROUP BY source
       ORDER BY visitors DESC
       LIMIT 10
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // UTM campaigns
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         json_extract(props, '$.utm.source') as source,
         json_extract(props, '$.utm.medium') as medium,
@@ -152,15 +176,18 @@ export async function getStats(db: D1Database, siteId: string, from: number, to:
       GROUP BY source, medium, campaign
       ORDER BY visitors DESC
       LIMIT 10
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Live visitors (last 5 minutes): ?2 is the cutoff
-    db.prepare(`
+    db
+      .prepare(`
       SELECT COUNT(DISTINCT ts || url) as count
       FROM events
       WHERE site_id = ?1
         AND ts >= ?2
         AND type = 'pageview'
-    `).bind(siteId, fiveMinutesAgo),
+    `)
+      .bind(siteId, fiveMinutesAgo),
   ]);
   const overview = results[0].results[0];
   const bounceData = results[1].results[0];

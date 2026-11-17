@@ -2,11 +2,17 @@
 type Row = Record<string, any>;
 
 // Bound parameters: ?1 site id, ?2 from (ms), ?3 to (ms) — ts is Unix milliseconds
-export async function getBehaviorStats(db: D1Database, siteId: string, from: number, to: number) {
+export async function getBehaviorStats(
+  db: D1Database,
+  siteId: string,
+  from: number,
+  to: number,
+) {
   // All queries in one round trip
   const results = await db.batch<Row>([
     // Top Entry Pages (Landing Pages)
-    db.prepare(`
+    db
+      .prepare(`
       WITH first_pageviews AS (
         SELECT url, ts
         FROM (
@@ -30,9 +36,11 @@ export async function getBehaviorStats(db: D1Database, siteId: string, from: num
       GROUP BY url
       ORDER BY entries DESC
       LIMIT 10
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Top Exit Pages
-    db.prepare(`
+    db
+      .prepare(`
       WITH last_pageviews AS (
         SELECT url, ts
         FROM (
@@ -56,9 +64,11 @@ export async function getBehaviorStats(db: D1Database, siteId: string, from: num
       GROUP BY url
       ORDER BY exits DESC
       LIMIT 10
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Page Flow (most common navigation paths)
-    db.prepare(`
+    db
+      .prepare(`
       WITH page_sequences AS (
         SELECT
           url as from_page,
@@ -78,9 +88,11 @@ export async function getBehaviorStats(db: D1Database, siteId: string, from: num
       GROUP BY from_page, to_page
       ORDER BY flow_count DESC
       LIMIT 20
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Custom Events Summary
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         name as event_name,
         COUNT(*) as event_count,
@@ -94,9 +106,11 @@ export async function getBehaviorStats(db: D1Database, siteId: string, from: num
       GROUP BY name
       ORDER BY event_count DESC
       LIMIT 10
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Engagement Metrics (using props if available)
-    db.prepare(`
+    db
+      .prepare(`
       SELECT
         ROUND(AVG(CASE
           WHEN json_extract(props, '$.scroll_depth') IS NOT NULL
@@ -115,9 +129,11 @@ export async function getBehaviorStats(db: D1Database, siteId: string, from: num
         AND ts >= ?2
         AND ts <= ?3
         AND type = 'pageview'
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
     // Bounce Rate by Page
-    db.prepare(`
+    db
+      .prepare(`
       WITH session_pages AS (
         SELECT
           url,
@@ -139,7 +155,8 @@ export async function getBehaviorStats(db: D1Database, siteId: string, from: num
       HAVING COUNT(*) >= 10
       ORDER BY bounce_rate DESC
       LIMIT 10
-    `).bind(siteId, from, to),
+    `)
+      .bind(siteId, from, to),
   ]);
   const entryPages = results[0].results;
   const exitPages = results[1].results;
@@ -149,36 +166,36 @@ export async function getBehaviorStats(db: D1Database, siteId: string, from: num
   const bounceRates = results[5].results;
 
   return {
-    entry_pages: entryPages.map(row => ({
+    entry_pages: entryPages.map((row) => ({
       url: row.url,
       entries: Number(row.entries),
-      entry_rate: Number(Number(row.entry_rate).toFixed(1)) || 0
+      entry_rate: Number(Number(row.entry_rate).toFixed(1)) || 0,
     })),
-    exit_pages: exitPages.map(row => ({
+    exit_pages: exitPages.map((row) => ({
       url: row.url,
       exits: Number(row.exits),
-      exit_rate: Number(Number(row.exit_rate).toFixed(1)) || 0
+      exit_rate: Number(Number(row.exit_rate).toFixed(1)) || 0,
     })),
-    page_flow: pageFlow.map(row => ({
+    page_flow: pageFlow.map((row) => ({
       from: row.from_page,
       to: row.to_page,
-      count: Number(row.flow_count)
+      count: Number(row.flow_count),
     })),
-    custom_events: customEvents.map(row => ({
+    custom_events: customEvents.map((row) => ({
       name: row.event_name,
       count: Number(row.event_count),
-      unique: Number(row.unique_triggers)
+      unique: Number(row.unique_triggers),
     })),
     engagement: {
       avg_scroll_depth: Number(engagement?.avg_scroll_depth) || 0,
       avg_engagement_time: Number(engagement?.avg_engagement_time) || 0,
-      deep_scrolls: Number(engagement?.deep_scrolls) || 0
+      deep_scrolls: Number(engagement?.deep_scrolls) || 0,
     },
-    bounce_rates: bounceRates.map(row => ({
+    bounce_rates: bounceRates.map((row) => ({
       url: row.url,
       total_sessions: Number(row.total_sessions),
       bounced_sessions: Number(row.bounced_sessions),
-      bounce_rate: Number(row.bounce_rate)
-    }))
+      bounce_rate: Number(row.bounce_rate),
+    })),
   };
 }

@@ -3,13 +3,13 @@
 // Without it every site id is rejected (fail-closed).
 
 export type DemoEnv = {
-	DEMO_SITE_ID?: string;
+  DEMO_SITE_ID?: string;
 };
 
 export function isDemoSite(
-	env: DemoEnv | undefined,
-	siteId: string | undefined,
+  env: DemoEnv | undefined,
+  siteId: string | undefined,
 ): boolean {
-	const demoSiteId = env?.DEMO_SITE_ID;
-	return Boolean(demoSiteId) && siteId === demoSiteId;
+  const demoSiteId = env?.DEMO_SITE_ID;
+  return Boolean(demoSiteId) && siteId === demoSiteId;
 }

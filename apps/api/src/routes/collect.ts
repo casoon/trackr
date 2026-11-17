@@ -1,9 +1,9 @@
+import type { EventWithSite } from "@trackr/shared";
+import { validateDomain } from "@trackr/shared";
 import { Hono } from "hono";
 import { type Bindings, getSiteById, insertEvent } from "../db";
-import { validateDomain } from "@trackr/shared";
-import type { EventWithSite } from "@trackr/shared";
-import { validateIngestBody } from "../validation";
 import { isDemoSite } from "../demo";
+import { validateIngestBody } from "../validation";
 
 const collect = new Hono<{ Bindings: Bindings }>();
 

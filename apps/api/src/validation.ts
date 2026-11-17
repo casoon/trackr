@@ -54,7 +54,10 @@ export function validateIngestBody(body: unknown): ValidationError[] {
 
   if (b.name !== undefined) {
     if (typeof b.name !== "string" || b.name.length > MAX_NAME_LENGTH) {
-      errors.push({ field: "name", message: `String, max ${MAX_NAME_LENGTH} chars` });
+      errors.push({
+        field: "name",
+        message: `String, max ${MAX_NAME_LENGTH} chars`,
+      });
     }
   }
 
@@ -64,15 +67,25 @@ export function validateIngestBody(body: unknown): ValidationError[] {
     } else {
       const utm = b.utm as Record<string, unknown>;
       for (const k of Object.keys(utm)) {
-        if (typeof utm[k] !== "string" || (utm[k] as string).length > MAX_STRING_LENGTH) {
-          errors.push({ field: `utm.${k}`, message: `String, max ${MAX_STRING_LENGTH} chars` });
+        if (
+          typeof utm[k] !== "string" ||
+          (utm[k] as string).length > MAX_STRING_LENGTH
+        ) {
+          errors.push({
+            field: `utm.${k}`,
+            message: `String, max ${MAX_STRING_LENGTH} chars`,
+          });
         }
       }
     }
   }
 
   if (b.props !== undefined) {
-    if (typeof b.props !== "object" || b.props === null || Array.isArray(b.props)) {
+    if (
+      typeof b.props !== "object" ||
+      b.props === null ||
+      Array.isArray(b.props)
+    ) {
       errors.push({ field: "props", message: "Must be an object" });
     } else {
       const props = b.props as Record<string, unknown>;
@@ -83,9 +96,19 @@ export function validateIngestBody(body: unknown): ValidationError[] {
         for (const k of keys) {
           const v = props[k];
           if (typeof v === "string" && v.length > MAX_STRING_LENGTH) {
-            errors.push({ field: `props.${k}`, message: `Max ${MAX_STRING_LENGTH} chars` });
-          } else if (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") {
-            errors.push({ field: `props.${k}`, message: "Must be string, number, or boolean" });
+            errors.push({
+              field: `props.${k}`,
+              message: `Max ${MAX_STRING_LENGTH} chars`,
+            });
+          } else if (
+            typeof v !== "string" &&
+            typeof v !== "number" &&
+            typeof v !== "boolean"
+          ) {
+            errors.push({
+              field: `props.${k}`,
+              message: "Must be string, number, or boolean",
+            });
           }
         }
       }

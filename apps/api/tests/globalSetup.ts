@@ -6,31 +6,31 @@ import { resolve } from "node:path";
 // .wrangler/). The migrations are applied with --local, so no test can reach
 // the remote database.
 export const TEST_PERSIST_DIR = resolve(
-	import.meta.dirname,
-	"../.wrangler/test-state",
+  import.meta.dirname,
+  "../.wrangler/test-state",
 );
 
 export function setup() {
-	rmSync(TEST_PERSIST_DIR, { recursive: true, force: true });
-	execFileSync(
-		resolve(import.meta.dirname, "../node_modules/.bin/wrangler"),
-		[
-			"d1",
-			"migrations",
-			"apply",
-			"DB",
-			"--local",
-			"--persist-to",
-			TEST_PERSIST_DIR,
-		],
-		{
-			cwd: resolve(import.meta.dirname, ".."),
-			stdio: "pipe",
-			env: { ...process.env, CI: "1" },
-		},
-	);
+  rmSync(TEST_PERSIST_DIR, { recursive: true, force: true });
+  execFileSync(
+    resolve(import.meta.dirname, "../node_modules/.bin/wrangler"),
+    [
+      "d1",
+      "migrations",
+      "apply",
+      "DB",
+      "--local",
+      "--persist-to",
+      TEST_PERSIST_DIR,
+    ],
+    {
+      cwd: resolve(import.meta.dirname, ".."),
+      stdio: "pipe",
+      env: { ...process.env, CI: "1" },
+    },
+  );
 }
 
 export function teardown() {
-	rmSync(TEST_PERSIST_DIR, { recursive: true, force: true });
+  rmSync(TEST_PERSIST_DIR, { recursive: true, force: true });
 }

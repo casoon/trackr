@@ -7,324 +7,324 @@ const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 9, 1, 12);
 
 function get(path: string) {
-	return app.fetch(new Request(`http://localhost${path}`), demoEnv());
+  return app.fetch(new Request(`http://localhost${path}`), demoEnv());
 }
 
 function post(
-	path: string,
-	body: unknown,
-	headers: Record<string, string> = {},
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
 ) {
-	return app.fetch(
-		new Request(`http://localhost${path}`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json", ...headers },
-			body: JSON.stringify(body),
-		}),
-		demoEnv(),
-	);
+  return app.fetch(
+    new Request(`http://localhost${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+    demoEnv(),
+  );
 }
 
 async function pageview(
-	url: string,
-	ts: number,
-	extra: Record<string, unknown> = {},
-	headers: Record<string, string> = {},
+  url: string,
+  ts: number,
+  extra: Record<string, unknown> = {},
+  headers: Record<string, string> = {},
 ) {
-	const res = await post(
-		"/collect",
-		{ siteId: DEMO_SITE_ID, type: "pageview", url, ts, ...extra },
-		headers,
-	);
-	expect(res.status).toBe(200);
+  const res = await post(
+    "/collect",
+    { siteId: DEMO_SITE_ID, type: "pageview", url, ts, ...extra },
+    headers,
+  );
+  expect(res.status).toBe(200);
 }
 
 const range = `?from=${T0 - DAY}&to=${T0 + 2 * DAY}`;
 
 describe("Analytics reads on D1", () => {
-	it("GET /stats aggregates pageviews, JSON props and days", async () => {
-		const chrome = {
-			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120",
-			"CF-IPCountry": "DE",
-		};
-		await pageview(
-			"https://trackr.casoon.de/",
-			T0,
-			{
-				referrer: "https://github.com/",
-				utm: { source: "github", medium: "readme", campaign: "launch" },
-				props: { engagement_seconds: 30 },
-			},
-			chrome,
-		);
-		await pageview(
-			"https://trackr.casoon.de/docs",
-			T0 + 1000,
-			{ props: { engagement_seconds: 10 } },
-			chrome,
-		);
-		await pageview(
-			"https://trackr.casoon.de/",
-			T0 + DAY,
-			{},
-			{
-				"User-Agent":
-					"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1",
-			},
-		);
+  it("GET /stats aggregates pageviews, JSON props and days", async () => {
+    const chrome = {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120",
+      "CF-IPCountry": "DE",
+    };
+    await pageview(
+      "https://trackr.casoon.de/",
+      T0,
+      {
+        referrer: "https://github.com/",
+        utm: { source: "github", medium: "readme", campaign: "launch" },
+        props: { engagement_seconds: 30 },
+      },
+      chrome,
+    );
+    await pageview(
+      "https://trackr.casoon.de/docs",
+      T0 + 1000,
+      { props: { engagement_seconds: 10 } },
+      chrome,
+    );
+    await pageview(
+      "https://trackr.casoon.de/",
+      T0 + DAY,
+      {},
+      {
+        "User-Agent":
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1",
+      },
+    );
 
-		const res = await get(`/stats/${DEMO_SITE_ID}${range}`);
-		expect(res.status).toBe(200);
-		const body = await res.json();
+    const res = await get(`/stats/${DEMO_SITE_ID}${range}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
 
-		expect(body.overview).toEqual({
-			visitors: 3,
-			pageviews: 3,
-			bounce_rate: 100,
-			avg_duration: 20,
-			live: 0,
-		});
-		expect(body.timeseries).toEqual([
-			{ date: "2026-10-01", visitors: 2, pageviews: 2 },
-			{ date: "2026-10-02", visitors: 1, pageviews: 1 },
-		]);
-		expect(body.top_pages[0]).toEqual({
-			url: "https://trackr.casoon.de/",
-			visitors: 2,
-			pageviews: 2,
-			avg_duration: 30,
-		});
-		expect(body.countries).toEqual([{ country: "DE", visitors: 2 }]);
-		expect(body.devices).toEqual([
-			{ device: "desktop", visitors: 2 },
-			{ device: "mobile", visitors: 1 },
-		]);
-		expect(
-			body.browsers.map((b: { browser: string }) => b.browser).sort(),
-		).toEqual(["Chrome", "Safari"]);
-		expect(body.os.map((o: { os: string }) => o.os).sort()).toEqual([
-			"Windows",
-			"iOS",
-		]);
-		expect(body.sources).toContainEqual({
-			source: "https://github.com/",
-			visitors: 1,
-		});
-		expect(body.sources).toContainEqual({ source: "direct", visitors: 2 });
-		expect(body.utm_campaigns).toEqual([
-			{
-				source: "github",
-				medium: "readme",
-				campaign: "launch",
-				visitors: 1,
-				pageviews: 1,
-			},
-		]);
-	});
+    expect(body.overview).toEqual({
+      visitors: 3,
+      pageviews: 3,
+      bounce_rate: 100,
+      avg_duration: 20,
+      live: 0,
+    });
+    expect(body.timeseries).toEqual([
+      { date: "2026-10-01", visitors: 2, pageviews: 2 },
+      { date: "2026-10-02", visitors: 1, pageviews: 1 },
+    ]);
+    expect(body.top_pages[0]).toEqual({
+      url: "https://trackr.casoon.de/",
+      visitors: 2,
+      pageviews: 2,
+      avg_duration: 30,
+    });
+    expect(body.countries).toEqual([{ country: "DE", visitors: 2 }]);
+    expect(body.devices).toEqual([
+      { device: "desktop", visitors: 2 },
+      { device: "mobile", visitors: 1 },
+    ]);
+    expect(
+      body.browsers.map((b: { browser: string }) => b.browser).sort(),
+    ).toEqual(["Chrome", "Safari"]);
+    expect(body.os.map((o: { os: string }) => o.os).sort()).toEqual([
+      "Windows",
+      "iOS",
+    ]);
+    expect(body.sources).toContainEqual({
+      source: "https://github.com/",
+      visitors: 1,
+    });
+    expect(body.sources).toContainEqual({ source: "direct", visitors: 2 });
+    expect(body.utm_campaigns).toEqual([
+      {
+        source: "github",
+        medium: "readme",
+        campaign: "launch",
+        visitors: 1,
+        pageviews: 1,
+      },
+    ]);
+  });
 
-	it("GET /stats counts live visitors of the last five minutes", async () => {
-		await pageview("https://trackr.casoon.de/", Date.now());
-		const body = await (await get(`/stats/${DEMO_SITE_ID}`)).json();
-		expect(body.overview.live).toBe(1);
-	});
+  it("GET /stats counts live visitors of the last five minutes", async () => {
+    await pageview("https://trackr.casoon.de/", Date.now());
+    const body = await (await get(`/stats/${DEMO_SITE_ID}`)).json();
+    expect(body.overview.live).toBe(1);
+  });
 
-	it("GET /behavior returns entry/exit pages, flow and engagement", async () => {
-		// One "session" in the API's model = events with the same ts
-		const db = getTestDb();
-		const insert = (
-			url: string,
-			ts: number,
-			props: object,
-			createdAt: string,
-		) =>
-			db
-				.prepare(
-					"INSERT INTO events (site_id, type, url, props, ts, created_at) VALUES (?, 'pageview', ?, ?, ?, ?)",
-				)
-				.bind(DEMO_SITE_ID, url, JSON.stringify(props), ts, createdAt);
-		await db.batch([
-			insert(
-				"https://trackr.casoon.de/",
-				T0,
-				{ scroll_depth: 80, engagement_time: 40 },
-				"2026-10-01T12:00:00.000Z",
-			),
-			insert(
-				"https://trackr.casoon.de/docs",
-				T0,
-				{ scroll_depth: 50, engagement_time: 20 },
-				"2026-10-01T12:00:05.000Z",
-			),
-			insert(
-				"https://trackr.casoon.de/",
-				T0 + 1,
-				{},
-				"2026-10-01T12:01:00.000Z",
-			),
-		]);
+  it("GET /behavior returns entry/exit pages, flow and engagement", async () => {
+    // One "session" in the API's model = events with the same ts
+    const db = getTestDb();
+    const insert = (
+      url: string,
+      ts: number,
+      props: object,
+      createdAt: string,
+    ) =>
+      db
+        .prepare(
+          "INSERT INTO events (site_id, type, url, props, ts, created_at) VALUES (?, 'pageview', ?, ?, ?, ?)",
+        )
+        .bind(DEMO_SITE_ID, url, JSON.stringify(props), ts, createdAt);
+    await db.batch([
+      insert(
+        "https://trackr.casoon.de/",
+        T0,
+        { scroll_depth: 80, engagement_time: 40 },
+        "2026-10-01T12:00:00.000Z",
+      ),
+      insert(
+        "https://trackr.casoon.de/docs",
+        T0,
+        { scroll_depth: 50, engagement_time: 20 },
+        "2026-10-01T12:00:05.000Z",
+      ),
+      insert(
+        "https://trackr.casoon.de/",
+        T0 + 1,
+        {},
+        "2026-10-01T12:01:00.000Z",
+      ),
+    ]);
 
-		const res = await get(`/behavior/${DEMO_SITE_ID}${range}`);
-		expect(res.status).toBe(200);
-		const body = await res.json();
+    const res = await get(`/behavior/${DEMO_SITE_ID}${range}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
 
-		expect(body.entry_pages).toEqual([
-			{ url: "https://trackr.casoon.de/", entries: 2, entry_rate: 100 },
-		]);
-		expect(body.exit_pages).toContainEqual({
-			url: "https://trackr.casoon.de/docs",
-			exits: 1,
-			exit_rate: 50,
-		});
-		expect(body.page_flow).toEqual([
-			{
-				from: "https://trackr.casoon.de/",
-				to: "https://trackr.casoon.de/docs",
-				count: 1,
-			},
-		]);
-		expect(body.engagement).toEqual({
-			avg_scroll_depth: 65,
-			avg_engagement_time: 30,
-			deep_scrolls: 1,
-		});
-		expect(body.custom_events).toEqual([]);
-		expect(body.bounce_rates).toEqual([]);
-	});
+    expect(body.entry_pages).toEqual([
+      { url: "https://trackr.casoon.de/", entries: 2, entry_rate: 100 },
+    ]);
+    expect(body.exit_pages).toContainEqual({
+      url: "https://trackr.casoon.de/docs",
+      exits: 1,
+      exit_rate: 50,
+    });
+    expect(body.page_flow).toEqual([
+      {
+        from: "https://trackr.casoon.de/",
+        to: "https://trackr.casoon.de/docs",
+        count: 1,
+      },
+    ]);
+    expect(body.engagement).toEqual({
+      avg_scroll_depth: 65,
+      avg_engagement_time: 30,
+      deep_scrolls: 1,
+    });
+    expect(body.custom_events).toEqual([]);
+    expect(body.bounce_rates).toEqual([]);
+  });
 
-	it("POST /ecommerce/track stores events and GET /ecommerce aggregates them", async () => {
-		const track = (e: Record<string, unknown>) =>
-			post("/ecommerce/track", { siteId: DEMO_SITE_ID, ...e });
-		for (const e of [
-			{
-				event_type: "product_view",
-				product_id: "p1",
-				product_name: "Mug",
-				product_category: "Merch",
-				product_price: 12.5,
-				ts: T0,
-			},
-			{
-				event_type: "product_view",
-				product_id: "p1",
-				product_name: "Mug",
-				product_category: "Merch",
-				product_price: 12.5,
-				ts: T0 + 1,
-			},
-			{
-				event_type: "add_to_cart",
-				product_id: "p1",
-				product_name: "Mug",
-				product_category: "Merch",
-				product_price: 12.5,
-				order_id: "o1",
-				ts: T0 + 2,
-			},
-			{
-				event_type: "add_to_cart",
-				product_id: "p1",
-				product_name: "Mug",
-				product_category: "Merch",
-				product_price: 12.5,
-				order_id: "o2",
-				ts: T0 + 3,
-			},
-			{ event_type: "checkout", order_id: "o1", ts: T0 + 4 },
-			{
-				event_type: "purchase",
-				product_id: "p1",
-				product_name: "Mug",
-				product_category: "Merch",
-				product_price: 12.5,
-				order_id: "o1",
-				revenue: 25,
-				props: { coupon: "x" },
-				ts: T0 + 5,
-			},
-		]) {
-			expect((await track(e)).status).toBe(200);
-		}
+  it("POST /ecommerce/track stores events and GET /ecommerce aggregates them", async () => {
+    const track = (e: Record<string, unknown>) =>
+      post("/ecommerce/track", { siteId: DEMO_SITE_ID, ...e });
+    for (const e of [
+      {
+        event_type: "product_view",
+        product_id: "p1",
+        product_name: "Mug",
+        product_category: "Merch",
+        product_price: 12.5,
+        ts: T0,
+      },
+      {
+        event_type: "product_view",
+        product_id: "p1",
+        product_name: "Mug",
+        product_category: "Merch",
+        product_price: 12.5,
+        ts: T0 + 1,
+      },
+      {
+        event_type: "add_to_cart",
+        product_id: "p1",
+        product_name: "Mug",
+        product_category: "Merch",
+        product_price: 12.5,
+        order_id: "o1",
+        ts: T0 + 2,
+      },
+      {
+        event_type: "add_to_cart",
+        product_id: "p1",
+        product_name: "Mug",
+        product_category: "Merch",
+        product_price: 12.5,
+        order_id: "o2",
+        ts: T0 + 3,
+      },
+      { event_type: "checkout", order_id: "o1", ts: T0 + 4 },
+      {
+        event_type: "purchase",
+        product_id: "p1",
+        product_name: "Mug",
+        product_category: "Merch",
+        product_price: 12.5,
+        order_id: "o1",
+        revenue: 25,
+        props: { coupon: "x" },
+        ts: T0 + 5,
+      },
+    ]) {
+      expect((await track(e)).status).toBe(200);
+    }
 
-		const res = await get(`/ecommerce/${DEMO_SITE_ID}${range}`);
-		expect(res.status).toBe(200);
-		const body = await res.json();
+    const res = await get(`/ecommerce/${DEMO_SITE_ID}${range}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
 
-		expect(body.overview).toEqual({
-			products_viewed: 1,
-			total_views: 2,
-			add_to_carts: 2,
-			checkouts: 1,
-			orders: 1,
-			total_revenue: 25,
-			avg_order_value: 25,
-			abandoned_carts: 1,
-		});
-		expect(body.funnel).toEqual({
-			product_views: 2,
-			add_to_carts: 2,
-			checkouts: 1,
-			purchases: 1,
-			view_to_cart: "100.0",
-			cart_to_checkout: "50.0",
-			checkout_to_purchase: "100.0",
-		});
-		expect(body.top_products).toEqual([
-			{
-				product_id: "p1",
-				product_name: "Mug",
-				category: "Merch",
-				views: 2,
-				add_to_carts: 2,
-				purchases: 1,
-				revenue: 25,
-				avg_price: 12.5,
-				conversion_rate: "50.0",
-			},
-		]);
-		expect(body.revenue_timeseries).toEqual([
-			{ date: "2026-10-01", orders: 1, revenue: 25 },
-		]);
-		expect(body.categories).toEqual([
-			{ category: "Merch", views: 2, purchases: 1, revenue: 25 },
-		]);
-	});
+    expect(body.overview).toEqual({
+      products_viewed: 1,
+      total_views: 2,
+      add_to_carts: 2,
+      checkouts: 1,
+      orders: 1,
+      total_revenue: 25,
+      avg_order_value: 25,
+      abandoned_carts: 1,
+    });
+    expect(body.funnel).toEqual({
+      product_views: 2,
+      add_to_carts: 2,
+      checkouts: 1,
+      purchases: 1,
+      view_to_cart: "100.0",
+      cart_to_checkout: "50.0",
+      checkout_to_purchase: "100.0",
+    });
+    expect(body.top_products).toEqual([
+      {
+        product_id: "p1",
+        product_name: "Mug",
+        category: "Merch",
+        views: 2,
+        add_to_carts: 2,
+        purchases: 1,
+        revenue: 25,
+        avg_price: 12.5,
+        conversion_rate: "50.0",
+      },
+    ]);
+    expect(body.revenue_timeseries).toEqual([
+      { date: "2026-10-01", orders: 1, revenue: 25 },
+    ]);
+    expect(body.categories).toEqual([
+      { category: "Merch", views: 2, purchases: 1, revenue: 25 },
+    ]);
+  });
 
-	it("GET /l/:code records a click that GET /links counts", async () => {
-		await getTestDb()
-			.prepare(
-				"INSERT INTO links (code, site_id, url) VALUES ('gh', ?, 'https://github.com/casoon/trackr')",
-			)
-			.bind(DEMO_SITE_ID)
-			.run();
-		expect((await get("/l/gh")).status).toBe(302);
-		expect((await get("/l/gh")).status).toBe(302);
+  it("GET /l/:code records a click that GET /links counts", async () => {
+    await getTestDb()
+      .prepare(
+        "INSERT INTO links (code, site_id, url) VALUES ('gh', ?, 'https://github.com/casoon/trackr')",
+      )
+      .bind(DEMO_SITE_ID)
+      .run();
+    expect((await get("/l/gh")).status).toBe(302);
+    expect((await get("/l/gh")).status).toBe(302);
 
-		const links = await (await get(`/links/${DEMO_SITE_ID}`)).json();
-		expect(links).toHaveLength(1);
-		expect(links[0]).toMatchObject({
-			code: "gh",
-			url: "https://github.com/casoon/trackr",
-			clicks: 2,
-		});
-		expect(links[0].created_at).toMatch(
-			/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
-		);
-	});
+    const links = await (await get(`/links/${DEMO_SITE_ID}`)).json();
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({
+      code: "gh",
+      url: "https://github.com/casoon/trackr",
+      clicks: 2,
+    });
+    expect(links[0].created_at).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+    );
+  });
 
-	it("GET /pixel.gif records a pageview", async () => {
-		const res = await get(
-			`/pixel.gif?siteId=${DEMO_SITE_ID}&url=${encodeURIComponent("https://trackr.casoon.de/newsletter")}`,
-		);
-		expect(res.status).toBe(200);
-		expect(res.headers.get("content-type")).toBe("image/gif");
-		const row = await getTestDb()
-			.prepare(
-				"SELECT url, json_extract(props, '$.pixel') as pixel FROM events",
-			)
-			.first<{ url: string; pixel: number }>();
-		expect(row).toEqual({
-			url: "https://trackr.casoon.de/newsletter",
-			pixel: 1,
-		});
-	});
+  it("GET /pixel.gif records a pageview", async () => {
+    const res = await get(
+      `/pixel.gif?siteId=${DEMO_SITE_ID}&url=${encodeURIComponent("https://trackr.casoon.de/newsletter")}`,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/gif");
+    const row = await getTestDb()
+      .prepare(
+        "SELECT url, json_extract(props, '$.pixel') as pixel FROM events",
+      )
+      .first<{ url: string; pixel: number }>();
+    expect(row).toEqual({
+      url: "https://trackr.casoon.de/newsletter",
+      pixel: 1,
+    });
+  });
 });
