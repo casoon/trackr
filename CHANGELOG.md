@@ -5,6 +5,14 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ## [Unreleased]
 
+### Added
+
+- **Server:** `detectDevice`, `detectBrowser` and `detectOs` are exported from `@casoon/trackr/server`.
+
+### Changed
+
+- **Contributors:** The repository is a pnpm workspace: the library is in `packages/trackr`, the API and dashboard from the former trackr-dashboard repository are in `apps/` under AGPL-3.0-or-later.
+
 ## [0.3.0] - 2026-10-14
 
 ### Added

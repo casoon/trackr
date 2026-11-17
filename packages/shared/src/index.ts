@@ -24,8 +24,10 @@ export interface TrackrEvent {
   ts: number;
 }
 
-export interface EventWithSite extends TrackrEvent {
+export interface EventWithSite extends Omit<TrackrEvent, "props"> {
   site_id: string;
+  /** Stored props: custom props plus nested `utm`, `device` and `country`. */
+  props?: Record<string, unknown>;
 }
 
 export interface StatsOverview {

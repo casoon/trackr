@@ -1,3 +1,4 @@
+import { detectBrowser, detectDevice, detectOs } from "@casoon/trackr/server";
 import type { EventWithSite } from "@trackr/shared";
 import { validateDomain } from "@trackr/shared";
 import { Hono } from "hono";
@@ -6,30 +7,6 @@ import { isDemoSite } from "../demo";
 import { validateIngestBody } from "../validation";
 
 const collect = new Hono<{ Bindings: Bindings }>();
-
-function detectDevice(ua: string): string {
-  if (/tablet|ipad/i.test(ua)) return "tablet";
-  if (/mobile|android|iphone/i.test(ua)) return "mobile";
-  return "desktop";
-}
-
-function detectBrowser(ua: string): string {
-  if (/firefox/i.test(ua)) return "Firefox";
-  if (/edg/i.test(ua)) return "Edge";
-  if (/chrome/i.test(ua)) return "Chrome";
-  if (/safari/i.test(ua)) return "Safari";
-  return "Other";
-}
-
-function detectOs(ua: string): string {
-  if (/android/i.test(ua)) return "Android";
-  if (/iphone|ipad|ipod/i.test(ua)) return "iOS";
-  if (/windows/i.test(ua)) return "Windows";
-  if (/cros/i.test(ua)) return "ChromeOS";
-  if (/mac os x/i.test(ua)) return "macOS";
-  if (/linux/i.test(ua)) return "Linux";
-  return "Other";
-}
 
 collect.post("/", async (c) => {
   try {

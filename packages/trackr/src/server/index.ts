@@ -5,6 +5,7 @@ import {
   createSessionId,
   resolvePrivacyConfig,
 } from "./privacy.js";
+import { detectBrowser, detectDevice, detectOs } from "./ua.js";
 
 interface RawEvent {
   type: string;
@@ -82,30 +83,6 @@ function isValidEvent(e: unknown): e is RawEvent {
   );
 }
 
-function detectDevice(ua: string): "desktop" | "mobile" | "tablet" {
-  if (/tablet|ipad/i.test(ua)) return "tablet";
-  if (/mobile|android|iphone/i.test(ua)) return "mobile";
-  return "desktop";
-}
-
-function detectBrowser(ua: string): string {
-  if (/firefox/i.test(ua)) return "Firefox";
-  if (/edg/i.test(ua)) return "Edge";
-  if (/chrome/i.test(ua)) return "Chrome";
-  if (/safari/i.test(ua)) return "Safari";
-  return "Other";
-}
-
-function detectOs(ua: string): string {
-  if (/android/i.test(ua)) return "Android";
-  if (/iphone|ipad|ipod/i.test(ua)) return "iOS";
-  if (/windows/i.test(ua)) return "Windows";
-  if (/cros/i.test(ua)) return "ChromeOS";
-  if (/mac os x/i.test(ua)) return "macOS";
-  if (/linux/i.test(ua)) return "Linux";
-  return "Other";
-}
-
 export { isBot } from "./bot.js";
 export {
   anonymizeIp,
@@ -114,3 +91,4 @@ export {
   sanitizeProps,
   stripPii,
 } from "./privacy.js";
+export { detectBrowser, detectDevice, detectOs } from "./ua.js";

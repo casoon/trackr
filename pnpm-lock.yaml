@@ -17,6 +17,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@casoon/trackr':
+        specifier: workspace:*
+        version: link:../../packages/trackr
       '@trackr/shared':
         specifier: workspace:*
         version: link:../../packages/shared
