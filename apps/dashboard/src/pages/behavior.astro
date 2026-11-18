@@ -1,10 +1,8 @@
 ---
-import { API_URL, DEMO_SITE_ID, DEMO_SITE_NAME } from "../demo";
+import { API_URL } from "../demo";
 import DashboardLayout from "../layouts/DashboardLayout.astro";
 
-const siteId = DEMO_SITE_ID;
 const apiUrl = API_URL;
-const siteName = DEMO_SITE_NAME;
 ---
 
 <DashboardLayout title="User Behavior">
@@ -186,17 +184,20 @@ const siteName = DEMO_SITE_NAME;
     </div>
   </div>
 
-  <script define:vars={{ siteId, apiUrl, siteName }}>
+  <script define:vars={{ apiUrl }}>
     // define:vars wraps this script in a function scope; Alpine needs a global.
     window.behaviorAnalytics = function behaviorAnalytics() {
       return {
-        siteId: siteId,
-        siteName,
+        siteId: null,
+        siteName: '',
         behavior: {},
         loading: true,
         apiUrl,
 
         async init() {
+          const { current } = await window.trackrSession;
+          this.siteId = current.id;
+          this.siteName = current.name;
           await this.fetchBehavior();
         },
 

@@ -27,6 +27,7 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **Store:** Daily totals in `daily_stats` (migration 0004): `rollup(siteId, day)` computes a day, `maintain()` rolls up yesterday and deletes raw events past each site's `retention_days` after rolling them up. On Postgres both are SQL functions (`trackr_rollup`, `trackr_maintain`) that `pg_cron` can call.
 - **API:** A nightly cron trigger runs `maintain()`; `/stats` reads days past the retention from the daily totals.
 - **API:** Accounts: `/auth/login`, `/auth/logout` and `/auth/me` with an HttpOnly session cookie; admins read every site, viewers the sites assigned to them, and everyone the public demo site. `/sites` lists the readable sites. `pnpm --filter @trackr/api user <email> [admin|viewer]` creates an account or resets its password.
+- **Dashboard:** Sign-in page (`/login/`), a site switcher for users with several sites (`?site=<id>`) and sign-out; without signing in it shows the public demo site, and without one it sends visitors to the sign-in page.
 - **Store:** Accounts and sessions in `users`, `user_sites` and `sessions` (migration 0007, password and session token as hashes only); `listSites()`, `getUserByEmail()`, `createSession()`, `getSessionUser()`, `deleteSession()`.
 - **Store:** Forwarding secrets of a site in `site_secrets` (migration 0005, hashes only); `getSite()` returns `secret_hashes`. `pnpm --filter @trackr/api site-secret <siteId>` creates one.
 

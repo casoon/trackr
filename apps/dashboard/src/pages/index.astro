@@ -1,16 +1,14 @@
 ---
-import { API_URL, DEMO_SITE_ID, DEMO_SITE_NAME } from "../demo";
+import { API_URL } from "../demo";
 import DashboardLayout from "../layouts/DashboardLayout.astro";
 
-const siteId = DEMO_SITE_ID;
 const apiUrl = API_URL;
-const siteName = DEMO_SITE_NAME;
 ---
 
 <DashboardLayout title="Analytics Dashboard">
   <div x-data="dashboard()">
     <div style="display: flex; gap: 1rem; margin-bottom: 2rem; align-items: center; flex-wrap: wrap;">
-      <h1 class="site-name">{siteName}</h1>
+      <h1 class="site-name" x-text="siteName"></h1>
       <div class="range-group" style="margin-left: auto;">
         <template x-for="r in ranges" :key="r.value">
           <button
@@ -144,13 +142,14 @@ const siteName = DEMO_SITE_NAME;
     </div>
   </div>
 
-  <script define:vars={{ siteId, apiUrl }}>
+  <script define:vars={{ apiUrl }}>
     // define:vars wraps this script in a function scope; Alpine needs a global.
     window.dashboard = function dashboard() {
       // Chart.js instance stays outside Alpine's reactive proxy
       let chart = null;
       return {
-        siteId: siteId,
+        siteId: null,
+        siteName: '',
         stats: {},
         loading: true,
         apiUrl,
@@ -165,6 +164,9 @@ const siteName = DEMO_SITE_NAME;
         ],
 
         async init() {
+          const { current } = await window.trackrSession;
+          this.siteId = current.id;
+          this.siteName = current.name;
           await this.fetchStats(this.activeRange);
           this.initChart();
           // Refresh stats every 30s; live count updates automatically

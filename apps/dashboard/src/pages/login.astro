@@ -1,0 +1,84 @@
+---
+import DashboardLayout from "../layouts/DashboardLayout.astro";
+---
+
+<DashboardLayout title="Sign in" bare>
+  <form class="login-card glass-frosted" x-data="login()" @submit.prevent="submit()">
+    <h1>Sign in</h1>
+    <label>
+      Email
+      <input type="email" name="email" autocomplete="username" required x-model="email" />
+    </label>
+    <label>
+      Password
+      <input type="password" name="password" autocomplete="current-password" required x-model="password" />
+    </label>
+    <p class="login-error" role="alert" x-text="error" x-show="error"></p>
+    <button type="submit" :disabled="busy">Sign in</button>
+    <a href="/" class="login-demo">Show the live demo instead</a>
+  </form>
+
+  <script is:inline>
+    window.login = function login() {
+      return {
+        email: '',
+        password: '',
+        error: '',
+        busy: false,
+        async submit() {
+          this.busy = true;
+          this.error = '';
+          try {
+            const res = await fetch('/api/auth/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: this.email, password: this.password }),
+            });
+            if (res.ok) {
+              location.href = '/';
+              return;
+            }
+            this.error = res.status === 401 ? 'Email or password is wrong.' : 'Sign-in failed, please try again.';
+          } catch {
+            this.error = 'Sign-in failed, please try again.';
+          }
+          this.busy = false;
+        },
+      };
+    };
+  </script>
+
+  <style>
+    .login-card {
+      max-width: 380px;
+      margin: 40px auto;
+      border-radius: 20px;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    h1 { font-size: 22px; letter-spacing: -0.02em; }
+    label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
+    input {
+      font: inherit;
+      font-weight: 400;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgb(0 0 0 / 0.18);
+    }
+    button {
+      font: inherit;
+      font-weight: 600;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: none;
+      color: white;
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: default; }
+    .login-error { color: #b42318; font-size: 14px; }
+    .login-demo { font-size: 14px; color: #4c3a9e; text-align: center; }
+  </style>
+</DashboardLayout>

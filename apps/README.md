@@ -37,6 +37,9 @@ cd apps/dashboard && pnpm wrangler d1 execute DB --remote --command "<printed SQ
 
 ## Dashboard
 
+Signed-in users pick the site in the header (`?site=<id>` in the URL); without signing in
+the dashboard shows the public demo site, or the sign-in page at `/login/` if there is none.
+
 - Overview: visitors, pageviews, bounce rate, avg. time, live visitors, trend chart (24h / 7d / 30d / 90d), top pages, countries, browsers, OS
 - Traffic sources: referrers, UTM campaigns, countries
 - User behavior: scroll depth, engagement time, entry and exit pages, page flow, custom events

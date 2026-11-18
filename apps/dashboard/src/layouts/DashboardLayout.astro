@@ -3,9 +3,11 @@ import { DEMO_SITE_NAME, DEMO_SITE_URL } from "../demo";
 
 interface Props {
   title: string;
+  /** Without the session: the login page */
+  bare?: boolean;
 }
 
-const { title } = Astro.props;
+const { title, bare = false } = Astro.props;
 ---
 
 <!doctype html>
@@ -13,8 +15,26 @@ const { title } = Astro.props;
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{title} - trackr live demo</title>
-    <meta name="description" content={`Live demo of trackr: the visits of ${DEMO_SITE_NAME}, recorded with trackr itself. Read-only.`} />
+    <title>{title} - trackr</title>
+    <meta name="description" content={`trackr analytics. The live demo shows the visits of ${DEMO_SITE_NAME}, recorded with trackr itself.`} />
+    {!bare && (
+      <script is:inline>
+        // The sites this browser may read (the demo site without signing in) and the
+        // signed-in account. Pages await it; ?site=<id> picks the site, else the first.
+        window.trackrSession = (async () => {
+          const [sitesRes, meRes] = await Promise.all([fetch('/api/sites'), fetch('/api/auth/me')]);
+          const sites = sitesRes.ok ? await sitesRes.json() : [];
+          const user = meRes.ok ? await meRes.json() : null;
+          if (sites.length === 0) {
+            location.href = '/login/';
+            return new Promise(() => {});
+          }
+          const wanted = new URLSearchParams(location.search).get('site');
+          const current = sites.find((s) => s.id === wanted) ?? sites[0];
+          return { sites, user, current };
+        })();
+      </script>
+    )}
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <style is:inline>
       * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -294,6 +314,31 @@ const { title } = Astro.props;
       }
       .demo-note a { color: #4c3a9e; font-weight: 600; }
 
+      [x-cloak] { display: none !important; }
+      .sr-only {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+      }
+      .site-select {
+        font: inherit;
+        font-size: 14px;
+        padding: 6px 10px;
+        border-radius: 10px;
+        border: 1px solid rgb(0 0 0 / 0.15);
+        background: white;
+      }
+      .header-link {
+        font: inherit;
+        font-size: 14px;
+        color: #4c3a9e;
+        font-weight: 600;
+        background: none;
+        border: none;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .header-user { font-size: 14px; color: #515154; }
+
       /* ─── Responsive ──────────────────────────────────────────────────── */
       @media (max-width: 768px) {
         .metrics-grid  { grid-template-columns: 1fr 1fr; }
@@ -311,25 +356,70 @@ const { title } = Astro.props;
     <div class="container">
       <header class="header animate-fade-in-up">
         <div class="header-glass glass-frosted">
-          <div class="logo">trackr</div>
-          <div class="header-actions">
-            <div class="live-badge">
-              <span class="live-dot animate-pulse-subtle"></span>
-              Live
+          <a href="/" class="logo" style="text-decoration: none;">trackr</a>
+          {!bare && (
+            <div class="header-actions" x-data="session()">
+              <template x-if="sites.length > 1">
+                <label>
+                  <span class="sr-only">Site</span>
+                  <select class="site-select" @change="switchSite($event.target.value)">
+                    <template x-for="s in sites" :key="s.id">
+                      <option :value="s.id" x-text="s.name" :selected="s.id === current?.id"></option>
+                    </template>
+                  </select>
+                </label>
+              </template>
+              <template x-if="user">
+                <span class="header-user" x-text="user.email"></span>
+              </template>
+              <template x-if="user">
+                <button type="button" class="header-link" @click="signOut()">Sign out</button>
+              </template>
+              <template x-if="ready && !user">
+                <a href="/login/" class="header-link">Sign in</a>
+              </template>
             </div>
-          </div>
+          )}
         </div>
       </header>
 
-      <p class="demo-note glass-frosted">
-        <strong>Live demo</strong> – these are the real visits of
-        <a href={DEMO_SITE_URL}>{DEMO_SITE_NAME}</a>, the trackr homepage, recorded with trackr
-        itself. Read-only: no sign-in, no site management, no cookies.
-      </p>
+      {!bare && (
+        <p class="demo-note glass-frosted" x-data="session()" x-show="current?.demo && !user" x-cloak>
+          <strong>Live demo</strong> – these are the real visits of
+          <a href={DEMO_SITE_URL}>{DEMO_SITE_NAME}</a>, the trackr homepage, recorded with trackr
+          itself. Read-only, no cookies.
+        </p>
+      )}
 
       <slot />
     </div>
 
+    <script is:inline>
+      // Header and demo note: the session from window.trackrSession.
+      window.session = function session() {
+        return {
+          ready: false,
+          sites: [],
+          user: null,
+          current: null,
+          async init() {
+            const { sites, user, current } = await window.trackrSession;
+            Object.assign(this, { sites, user, current, ready: true });
+            // Links between the pages keep the chosen site
+            for (const a of document.querySelectorAll('a[href^="/"]:not([href^="/login"])')) {
+              a.search = `?site=${encodeURIComponent(current.id)}`;
+            }
+          },
+          switchSite(id) {
+            location.search = `?site=${encodeURIComponent(id)}`;
+          },
+          async signOut() {
+            await fetch('/api/auth/logout', { method: 'POST' });
+            location.href = '/';
+          },
+        };
+      };
+    </script>
     <script>
       import Alpine from 'alpinejs';
       window.Alpine = Alpine;
