@@ -6,7 +6,8 @@ import { defineConfig } from "astro/config";
 
 // https://astro.build/config
 export default defineConfig({
-  trailingSlash: "always",
+  // "ignore": the worker entry (src/worker.ts) serves /api/* and /l/* without a slash.
+  trailingSlash: "ignore",
   output: "server",
   // Former site-management URLs: the dashboard only shows the demo site now.
   redirects: {

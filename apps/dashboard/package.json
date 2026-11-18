@@ -4,17 +4,20 @@
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "private": true,
-  "description": "Trackr Analytics Dashboard - Multi-tenant UI",
+  "description": "trackr portal: dashboard (Astro) with the API under /api, one Worker",
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
     "deploy": "astro build && wrangler deploy",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.4.8",
     "@tailwindcss/vite": "^4.3.5",
+    "@trackr/api": "workspace:*",
     "alpinejs": "^3.17.5",
     "astro": "^7.4.12",
     "tailwindcss": "^4.3.5"

@@ -1,25 +1,11 @@
-name = "trackr-api"
-main = "./dist/index.js"
+# Only for the API tests (local D1 under .wrangler/test-state, see tests/globalSetup.ts).
+# The API is deployed as part of the portal: apps/dashboard/wrangler.toml.
+name = "trackr-api-test"
 compatibility_date = "2025-11-28"
 compatibility_flags = ["nodejs_compat"]
 
-# D1 database "trackr" (account CASOON). Schema: packages/store/migrations/sqlite/
-# (shared with the Postgres twin); demo site row: seeds/demo_site.sql.
 [[d1_databases]]
 binding = "DB"
-database_name = "trackr"
-database_id = "85f55583-90b1-453a-b035-8fcbd9a6a95c"
+database_name = "trackr-test"
+database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "../../packages/store/migrations/sqlite"
-
-# Nightly daily totals and deletion of raw events past each site's retention_days
-[triggers]
-crons = ["15 2 * * *"]
-
-# Postgres instead of D1: add a Hyperdrive binding; the API then uses it and ignores DB.
-# [[hyperdrive]]
-# binding = "HYPERDRIVE"
-# id = "<hyperdrive id>"
-
-[vars]
-# Only this site (trackr.casoon.de) is accepted by ingest and read endpoints.
-DEMO_SITE_ID = "2addac0b-14f6-4118-8bf5-36389b2c0c6f"

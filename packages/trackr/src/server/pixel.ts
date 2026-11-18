@@ -37,21 +37,24 @@ const TRANSPARENT_GIF = new Uint8Array([
   0x44, 0x01, 0x00, 0x3b,
 ]);
 
-const GIF_RESPONSE = new Response(TRANSPARENT_GIF, {
-  status: 200,
-  headers: {
-    "Content-Type": "image/gif",
-    "Cache-Control": "no-store, no-cache, must-revalidate",
-    Pragma: "no-cache",
-  },
-});
+// Built per request: Workers refuse a Response created at module scope.
+function gifResponse(): Response {
+  return new Response(TRANSPARENT_GIF, {
+    status: 200,
+    headers: {
+      "Content-Type": "image/gif",
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+      Pragma: "no-cache",
+    },
+  });
+}
 
 export function createPixelHandler(
   config: HandlerConfig,
 ): (request: Request) => Promise<Response> {
   return async (request: Request): Promise<Response> => {
     if (config.botFilter && isBot(request)) {
-      return GIF_RESPONSE.clone();
+      return gifResponse();
     }
 
     try {
@@ -59,7 +62,7 @@ export function createPixelHandler(
       const trackedUrl = reqUrl.searchParams.get("url");
 
       if (!trackedUrl || trackedUrl.length > 2048) {
-        return GIF_RESPONSE.clone();
+        return gifResponse();
       }
 
       const site = await resolveSite(
@@ -69,7 +72,7 @@ export function createPixelHandler(
         false,
       );
       if (site === null) {
-        return GIF_RESPONSE.clone();
+        return gifResponse();
       }
 
       const privacy = resolvePrivacyConfig(config.privacy);
@@ -96,6 +99,6 @@ export function createPixelHandler(
       // Always return the GIF — never let tracking errors break the response
     }
 
-    return GIF_RESPONSE.clone();
+    return gifResponse();
   };
 }

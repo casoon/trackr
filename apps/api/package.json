@@ -4,17 +4,12 @@
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "private": true,
-  "description": "Trackr Analytics API - Hono Worker",
+  "description": "trackr API (Hono): ingest, stats, links, pixel; mounted by the dashboard under /api",
   "scripts": {
-    "dev": "wrangler dev",
-    "build": "tsup",
-    "deploy": "wrangler deploy",
     "cf-typegen": "wrangler types",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:watch": "vitest",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "site-secret": "node scripts/site-secret.mjs"
   },
   "dependencies": {
@@ -26,12 +21,14 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261117.1",
     "@vitest/coverage-v8": "^5.1.0",
-    "tsup": "^9.0.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.0",
     "wrangler": "^4.164.0"
   },
   "scripts-info": {
     "site-secret": "Erzeugt ein Weiterleitungs-Secret für eine Site und das SQL mit seinem Hash"
+  },
+  "exports": {
+    ".": "./src/index.ts"
   }
 }

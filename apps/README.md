@@ -11,7 +11,11 @@ https://trackr-dashboard.casoon.dev shows the visits that trackr records on the
 trackr homepage itself (https://trackr.casoon.de). It has no sign-in, no site
 management and no write endpoints; the browser holds no keys.
 
-The demo site id lives in `apps/api/wrangler.toml` (`DEMO_SITE_ID`),
+The API is mounted into the dashboard's worker: one origin, the API under `/api/*`
+(and link redirects under `/l/*`), the pages everywhere else, and the API's nightly
+cron as the worker's `scheduled` handler (`apps/dashboard/src/worker.ts`).
+
+The demo site id lives in `apps/dashboard/wrangler.toml` (`DEMO_SITE_ID`),
 `apps/dashboard/src/demo.ts` and `apps/api/seeds/demo_site.sql`. Ingest and read
 endpoints reject every other site id; without `DEMO_SITE_ID` they reject all.
 
@@ -24,27 +28,28 @@ endpoints reject every other site id; without `DEMO_SITE_ID` they reject all.
 
 ## Tech Stack
 
-- **API:** Hono on Cloudflare Workers
+- **API:** Hono, mounted into the dashboard's worker under `/api`
 - **Frontend:** Astro + Alpine.js + Chart.js
 - **Database:** Cloudflare D1 (`trackr`, binding `DB`) or Postgres through Hyperdrive (binding `HYPERDRIVE`), read and written only through `@casoon/trackr-store` (`packages/store`)
-- **Deployment:** Cloudflare Workers
+- **Deployment:** one Cloudflare Worker (`trackr-dashboard`)
 
 ## Development
 
 ```bash
 pnpm install
 
-# API with a local D1 (SQLite under apps/api/.wrangler/, never the remote DB)
-cd apps/api
-pnpm db:migrate:local          # wrangler d1 migrations apply DB --local
-pnpm build && pnpm dev         # http://localhost:8787
+pnpm --filter @casoon/trackr build   # the API imports the library's build
 
-# Dashboard against the local API
-cd apps/dashboard && PUBLIC_TRACKR_API_URL=http://localhost:8787 pnpm dev
+# Dashboard and API with a local D1 (SQLite under apps/dashboard/.wrangler/, never the remote DB)
+cd apps/dashboard
+pnpm db:migrate:local          # wrangler d1 migrations apply DB --local
+pnpm wrangler d1 execute DB --local --file ../api/seeds/demo_site.sql
+pnpm dev                       # pages on http://localhost:4321/, API on /api/
 ```
 
 Links of the demo site are rows in `links`, added with SQL, e.g.
-`pnpm wrangler d1 execute DB --local --command "INSERT INTO links (code, site_id, url) VALUES (...)"`.
+`pnpm wrangler d1 execute DB --local --command "INSERT INTO links (code, site_id, url) VALUES (...)"`
+(from `apps/dashboard`).
 
 API tests (`cd apps/api && pnpm test`) apply the migrations to a throwaway local
 D1 in `apps/api/.wrangler/test-state` and read it through `getPlatformProxy`;
@@ -59,17 +64,17 @@ outside Cloudflare, `migrate()` from `@casoon/trackr-store/migrate` records them
 in `trackr_migrations`. After adding a file:
 
 ```bash
-cd apps/api
+cd apps/dashboard
 pnpm db:migrate:local    # local D1
 pnpm db:migrate:remote   # remote D1 "trackr" (before deploying code that needs it)
 ```
 
 A new D1 database also needs the demo site row:
-`pnpm wrangler d1 execute DB --local --file seeds/demo_site.sql` (or `--remote`).
+`pnpm wrangler d1 execute DB --local --file ../api/seeds/demo_site.sql` (or `--remote`).
 
 ## Postgres
 
-The API uses Postgres instead of D1 when `wrangler.toml` has a Hyperdrive binding
+The API uses Postgres instead of D1 when `apps/dashboard/wrangler.toml` has a Hyperdrive binding
 named `HYPERDRIVE`; it then ignores `DB`. Any Postgres 15 or newer works (Supabase,
 Neon, a server of your own).
 
@@ -82,7 +87,7 @@ pnpm wrangler hyperdrive create trackr --connection-string="postgres://user:pass
 ```
 
 Then add the binding with the id wrangler prints, and insert the site rows
-(`seeds/demo_site.sql` works on Postgres too):
+(`apps/api/seeds/demo_site.sql` works on Postgres too):
 
 ```toml
 [[hyperdrive]]
@@ -119,7 +124,7 @@ the retention from raw events and older days from `daily_stats`, counting both t
 Behaviour, e-commerce and link clicks read raw data only, so they cover the retention period.
 E-commerce events are not deleted.
 
-A cron trigger of the API (`[triggers]` in `wrangler.toml`, 02:15 UTC) runs
+A cron trigger of the worker (`[triggers]` in `apps/dashboard/wrangler.toml`, 02:15 UTC) runs
 `maintain()` from the store: daily totals for yesterday, then daily totals and deletion
 of raw events past the retention. To run it by hand, or without Workers, call
 `store.maintain()`. On Postgres the same steps are SQL functions, so `pg_cron` can run
@@ -132,13 +137,13 @@ SELECT cron.schedule('trackr-maintain', '15 2 * * *', 'SELECT trackr_maintain()'
 ## Deploy
 
 ```bash
-cd apps/api && pnpm build && pnpm run deploy        # worker trackr-api
-cd apps/dashboard && pnpm run deploy                # worker trackr-dashboard
+pnpm --filter @casoon/trackr build
+cd apps/dashboard && pnpm run deploy    # worker trackr-dashboard: pages, /api, cron
 ```
 
 ## API Endpoints
 
-All `:siteId` / `siteId` values must be the demo site id; anything else answers 404 (read) or 403 (ingest).
+Paths are relative to `/api` (`/l/:code` also answers without it). All `:siteId` / `siteId` values must be the demo site id; anything else answers 404 (read) or 403 (ingest).
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -179,7 +184,7 @@ an ISO 8601 UTC string, `props` a JSON object stored as TEXT and read with
 
 ## Integration
 
-`POST /collect` runs the library's `createHandler` and expects
+`POST /api/collect` runs the library's `createHandler` and expects
 `{ siteId, type, url, referrer?, utm?, props?, ts }`. From a browser, `Origin` must be a domain
 of the site; a forwarding server sends `Authorization: Bearer <secret>` and
 `client: { ip, ua, country }` instead. Pageviews are stored with path and query only.

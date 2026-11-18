@@ -36,8 +36,13 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **Server:** The client IP is read from `CF-Connecting-IP` first, then `X-Real-IP`, then `X-Forwarded-For`; `clientIp` replaces the lookup.
 - **Pixel:** The pixel handler detects device, browser and OS like `createHandler()` and marks its events with `props.pixel = true`.
 - **API:** `/collect` and `/pixel.gif` store a salted session ID and validate with `validateEvent()` from the library.
+- **API:** The API runs inside the dashboard's worker under `/api` (link redirects stay on `/l/:code`), with the nightly cron; the separate `trackr-api` worker is gone. The dashboard reads from `/api` on its own origin.
 - **API:** `/stats` counts visitors by daily session ID, sessions by a 30-minute gap and bounces as sessions with one page; `pageviews` counts only pageviews, no longer all events.
 - **Contributors:** The repository is a pnpm workspace: the library is in `packages/trackr`, the API and dashboard from the former trackr-dashboard repository are in `apps/` under AGPL-3.0-or-later.
+
+### Fixed
+
+- **Pixel:** `@casoon/trackr/server` no longer creates a `Response` when it is imported, which stopped Cloudflare Workers from starting.
 
 ## [0.3.0] - 2026-10-14
 

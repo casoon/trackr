@@ -1,8 +1,31 @@
+# trackr portal: the dashboard (Astro) with the API under /api, one Worker.
+# src/worker.ts routes /api/* and /l/* to the API and runs the nightly cron.
 name = "trackr-dashboard"
-main = "@astrojs/cloudflare/entrypoints/server"
+main = "./src/worker.ts"
 compatibility_date = "2025-11-28"
 compatibility_flags = ["nodejs_compat"]
 
 [assets]
 directory = "./dist"
 binding = "ASSETS"
+
+# D1 database "trackr" (account CASOON). Schema: packages/store/migrations/sqlite/
+# (shared with the Postgres twin); demo site row: ../api/seeds/demo_site.sql.
+[[d1_databases]]
+binding = "DB"
+database_name = "trackr"
+database_id = "85f55583-90b1-453a-b035-8fcbd9a6a95c"
+migrations_dir = "../../packages/store/migrations/sqlite"
+
+# Postgres instead of D1: add a Hyperdrive binding; the API then uses it and ignores DB.
+# [[hyperdrive]]
+# binding = "HYPERDRIVE"
+# id = "<hyperdrive id>"
+
+# Nightly daily totals and deletion of raw events past each site's retention_days
+[triggers]
+crons = ["15 2 * * *"]
+
+[vars]
+# Only this site (trackr.casoon.de) is accepted by ingest and read endpoints.
+DEMO_SITE_ID = "2addac0b-14f6-4118-8bf5-36389b2c0c6f"
