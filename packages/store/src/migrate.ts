@@ -48,13 +48,24 @@ export async function migrate(
   return applied;
 }
 
-/** Splits a migration file on `;` at line ends; the files contain no procedural code. */
+/**
+ * Splits a migration file on `;` at line ends, except inside `$$ … $$` function bodies
+ * (Postgres). Comment lines are dropped.
+ */
 function splitStatements(text: string): string[] {
-  return text
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith("--"))
-    .join("\n")
-    .split(/;\s*$/m)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const statements: string[] = [];
+  let current: string[] = [];
+  let inBody = false;
+  for (const line of text.split("\n")) {
+    if (!inBody && line.trimStart().startsWith("--")) continue;
+    current.push(line);
+    if ((line.match(/\$\$/g)?.length ?? 0) % 2 === 1) inBody = !inBody;
+    if (!inBody && /;\s*$/.test(line)) {
+      statements.push(current.join("\n").replace(/;\s*$/, "").trim());
+      current = [];
+    }
+  }
+  const rest = current.join("\n").trim();
+  if (rest) statements.push(rest);
+  return statements.filter(Boolean);
 }

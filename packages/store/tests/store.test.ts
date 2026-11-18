@@ -44,6 +44,7 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
     ts: number,
     props: Record<string, unknown> = {},
     referrer?: string,
+    session_id?: string,
   ) =>
     store.insertEvent({
       site_id: SITE,
@@ -52,6 +53,7 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
       ts,
       props,
       referrer,
+      session_id,
     });
 
   // Visit A (ts DAY1): / → /pricing, from a search engine, campaign, Germany, desktop
@@ -66,22 +68,36 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
       scroll_depth: 80,
     },
     "google.com",
+    "aaaaaaaaaaaaaaaa",
   );
   await pv(
     "/pricing",
     DAY1,
     { country: "DE", engagement_seconds: 11.7, scroll_depth: 40 },
     "google.com",
+    "aaaaaaaaaaaaaaaa",
   );
-  // Visit B (DAY1 + 1 s): one page, mobile
+  // Visit B (DAY1 + 1 s): one page, mobile, no session ID (counts as its own visitor)
   await pv("/", DAY1 + 1000, {
     country: "AT",
     device: { type: "mobile", browser: "Safari", os: "iOS" },
   });
-  // Visit C (DAY2): one page, live (within five minutes of NOW)
-  await pv("/blog", DAY2 + 30_000, {
-    device: { type: "desktop", browser: "Chrome", os: "macOS" },
-  });
+  // Visit C (DAY2): one page, live (within five minutes of NOW); the same visitor came
+  // back after two hours, which starts a second session
+  await pv(
+    "/blog",
+    DAY2 - 2 * 3_600_000,
+    { device: { type: "desktop", browser: "Chrome", os: "macOS" } },
+    undefined,
+    "cccccccccccccccc",
+  );
+  await pv(
+    "/blog",
+    DAY2 + 30_000,
+    { device: { type: "desktop", browser: "Chrome", os: "macOS" } },
+    undefined,
+    "cccccccccccccccc",
+  );
   // Custom event and a link click
   await store.insertEvent({
     site_id: SITE,
@@ -89,6 +105,7 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
     name: "signup",
     url: "/pricing",
     ts: DAY1 + 2000,
+    session_id: "aaaaaaaaaaaaaaaa",
   });
   await store.insertEvent({
     site_id: SITE,
@@ -178,7 +195,7 @@ async function postgresSetup(url: string): Promise<Setup> {
       pool: new pg.Pool({ connectionString: url, max: 4 }),
     }),
   });
-  await sql`DROP TABLE IF EXISTS ecommerce_events, links, events, site_domains, sites, salts, trackr_migrations`.execute(
+  await sql`DROP TABLE IF EXISTS ecommerce_events, links, events, daily_stats, site_domains, sites, salts, trackr_migrations`.execute(
     db,
   );
   await migrate(db, "postgres");
@@ -209,6 +226,7 @@ const setups: Array<[Flavor, () => Promise<Setup>]> = [["sqlite", sqliteSetup]];
 if (PG_URL) setups.push(["postgres", () => postgresSetup(PG_URL)]);
 
 const results = new Map<Flavor, Results>();
+const dailyRows = new Map<Flavor, unknown[]>();
 
 describe.each(setups)("store on %s", (flavor, create) => {
   let setup: Setup;
@@ -249,15 +267,16 @@ describe.each(setups)("store on %s", (flavor, create) => {
   });
 
   it("aggregates the overview", () => {
+    // Sessions: A (2 pages), B (1), C (1), C again after two hours (1) → 3 of 4 bounce
     expect(r.stats.overview).toEqual({
-      visitors: 4,
-      pageviews: 6,
-      bounce_rate: 100,
+      visitors: 3,
+      pageviews: 5,
+      bounce_rate: 75,
       avg_duration: 21,
       live: 1,
     });
     expect(r.stats.timeseries).toEqual([
-      { date: "2026-11-01", visitors: 3, pageviews: 4 },
+      { date: "2026-11-01", visitors: 2, pageviews: 3 },
       { date: "2026-11-02", visitors: 1, pageviews: 2 },
     ]);
   });
@@ -275,12 +294,11 @@ describe.each(setups)("store on %s", (flavor, create) => {
         { country: "AT", visitors: 1 },
       ]),
     );
-    expect(r.stats.devices).toEqual(
-      expect.arrayContaining([
-        { device: "desktop", visitors: 2 },
-        { device: "mobile", visitors: 1 },
-      ]),
-    );
+    expect(r.stats.devices).toEqual([
+      { device: "desktop", visitors: 2 },
+      { device: "mobile", visitors: 1 },
+      { device: "unknown", visitors: 1 },
+    ]);
     expect(r.stats.sources).toEqual(
       expect.arrayContaining([
         { source: "google.com", visitors: 1 },
@@ -302,10 +320,11 @@ describe.each(setups)("store on %s", (flavor, create) => {
     expect(r.behavior.page_flow).toEqual([
       { from: "/", to: "/pricing", count: 1 },
     ]);
-    expect(r.behavior.entry_pages[0]).toEqual({
+    // Behaviour still groups visits by timestamp (→ todo 12)
+    expect(r.behavior.entry_pages).toContainEqual({
       url: "/",
       entries: 2,
-      entry_rate: 66.7,
+      entry_rate: 50,
     });
     expect(r.behavior.engagement).toEqual({
       avg_scroll_depth: 60,
@@ -340,6 +359,49 @@ describe.each(setups)("store on %s", (flavor, create) => {
       purchases: 1,
     });
   });
+
+  it("keeps the same numbers in daily totals after raw events expire", async () => {
+    const { store, db } = setup;
+    const live0 = { ...r.stats, overview: { ...r.stats.overview, live: 0 } };
+
+    // 61 days after DAY1: DAY1 comes from daily totals, DAY2 still from raw events
+    const mixed = DAY1 + 61 * 86_400_000;
+    expect(await store.maintain(mixed)).toBe(6);
+    expect(await store.stats(SITE, RANGE, mixed)).toEqual(live0);
+
+    // 100 days later: DAY1 and DAY2 are past the 60-day retention
+    const later = DAY2 + 100 * 86_400_000;
+    expect(await store.maintain(later)).toBe(3);
+    expect(await db.selectFrom("events").select("id").execute()).toHaveLength(
+      0,
+    );
+
+    expect(await store.stats(SITE, RANGE, later)).toEqual(live0);
+
+    const rows = await db
+      .selectFrom("daily_stats")
+      .selectAll()
+      .orderBy(["site_id", "day", "dimension", "value"])
+      .execute();
+    expect(rows.find((x) => x.dimension === "event")).toMatchObject({
+      day: "2026-11-01",
+      value: "signup",
+      visitors: 1,
+      events: 1,
+    });
+    // Yesterday (relative to `later`) is rolled up for both sites, with zeros
+    expect(
+      rows.filter((x) => x.day === "2027-02-09" && x.dimension === "total"),
+    ).toHaveLength(2);
+    // Sorted here: Postgres orders text by locale, SQLite bytewise
+    dailyRows.set(
+      flavor,
+      rows
+        .map((x) => JSON.stringify(x))
+        .sort()
+        .map((x) => JSON.parse(x)),
+    );
+  });
 });
 
 describe.runIf(PG_URL)("dialects", () => {
@@ -359,6 +421,10 @@ describe.runIf(PG_URL)("dialects", () => {
         ),
       );
     expect(norm(b as Results)).toEqual(norm(a as Results));
+  });
+
+  it("roll up to the same daily totals", () => {
+    expect(dailyRows.get("postgres")).toEqual(dailyRows.get("sqlite"));
   });
 });
 

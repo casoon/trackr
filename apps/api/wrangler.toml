@@ -11,6 +11,10 @@ database_name = "trackr"
 database_id = "85f55583-90b1-453a-b035-8fcbd9a6a95c"
 migrations_dir = "../../packages/store/migrations/sqlite"
 
+# Nightly daily totals and deletion of raw events past each site's retention_days
+[triggers]
+crons = ["15 2 * * *"]
+
 # Postgres instead of D1: add a Hyperdrive binding; the API then uses it and ignores DB.
 # [[hyperdrive]]
 # binding = "HYPERDRIVE"

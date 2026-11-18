@@ -84,15 +84,17 @@ describe("Analytics reads on D1", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
 
+    // The first two pageviews share a daily session ID: one visitor, one session of
+    // two pages. The third is on the next day (new salt): a second visitor, a bounce.
     expect(body.overview).toEqual({
-      visitors: 3,
+      visitors: 2,
       pageviews: 3,
-      bounce_rate: 100,
+      bounce_rate: 50,
       avg_duration: 20,
       live: 0,
     });
     expect(body.timeseries).toEqual([
-      { date: "2026-10-01", visitors: 2, pageviews: 2 },
+      { date: "2026-10-01", visitors: 1, pageviews: 2 },
       { date: "2026-10-02", visitors: 1, pageviews: 1 },
     ]);
     expect(body.top_pages[0]).toEqual({
@@ -101,9 +103,9 @@ describe("Analytics reads on D1", () => {
       pageviews: 2,
       avg_duration: 30,
     });
-    expect(body.countries).toEqual([{ country: "DE", visitors: 2 }]);
+    expect(body.countries).toEqual([{ country: "DE", visitors: 1 }]);
     expect(body.devices).toEqual([
-      { device: "desktop", visitors: 2 },
+      { device: "desktop", visitors: 1 },
       { device: "mobile", visitors: 1 },
     ]);
     expect(

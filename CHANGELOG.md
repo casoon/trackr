@@ -22,6 +22,8 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **Store:** A site can have further domains in `site_domains` and a `retention_days` setting (migration 0003); `getSite()` returns `domains` and `retention_days`.
 - **Store:** `postgresStore()` from `@casoon/trackr-store/postgres` and `migrate:postgres` to apply the migrations to `DATABASE_URL`.
 - **API:** Runs on Postgres through a Hyperdrive binding instead of D1; `/collect` accepts events from every domain of the site.
+- **Store:** Daily totals in `daily_stats` (migration 0004): `rollup(siteId, day)` computes a day, `maintain()` rolls up yesterday and deletes raw events past each site's `retention_days` after rolling them up. On Postgres both are SQL functions (`trackr_rollup`, `trackr_maintain`) that `pg_cron` can call.
+- **API:** A nightly cron trigger runs `maintain()`; `/stats` reads days past the retention from the daily totals.
 
 - **Store:** `packages/store` (`@casoon/trackr-store`, not yet published) reads and writes all analytics data through one interface on Postgres and on SQLite / Cloudflare D1, with migrations for both. The API uses it on D1.
 - **Server:** `detectDevice`, `detectBrowser` and `detectOs` are exported from `@casoon/trackr/server`.
@@ -31,6 +33,7 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **Server:** The client IP is read from `CF-Connecting-IP` first, then `X-Real-IP`, then `X-Forwarded-For`; `clientIp` replaces the lookup.
 - **Pixel:** The pixel handler detects device, browser and OS like `createHandler()`.
 - **API:** `/collect` and `/pixel.gif` store a salted session ID and validate with `validateEvent()` from the library.
+- **API:** `/stats` counts visitors by daily session ID, sessions by a 30-minute gap and bounces as sessions with one page; `pageviews` counts only pageviews, no longer all events.
 - **Contributors:** The repository is a pnpm workspace: the library is in `packages/trackr`, the API and dashboard from the former trackr-dashboard repository are in `apps/` under AGPL-3.0-or-later.
 
 ## [0.3.0] - 2026-10-14

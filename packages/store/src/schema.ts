@@ -11,6 +11,26 @@ export interface Database {
   ecommerce_events: EcommerceEventsTable;
   salts: SaltsTable;
   site_domains: SiteDomainsTable;
+  daily_stats: DailyStatsTable;
+}
+
+/** Daily totals per site, day, dimension and value (migrations/…/0004_daily_stats.sql). */
+export interface DailyStatsTable {
+  site_id: string;
+  /** UTC day, YYYY-MM-DD */
+  day: string;
+  /** 'total' (value '') or page, referrer, country, device, browser, os, utm, event */
+  dimension: string;
+  value: string;
+  /** 'trackr' for rollups of own events; imports use their own name */
+  source: Generated<string>;
+  visitors: Generated<number>;
+  sessions: Generated<number>;
+  pageviews: Generated<number>;
+  bounces: Generated<number>;
+  events: Generated<number>;
+  duration_sum: Generated<number>;
+  duration_count: Generated<number>;
 }
 
 /** Further domains of a site besides `sites.domain`. */

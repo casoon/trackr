@@ -98,7 +98,30 @@ contain a user and a password, even if the server does not check it.
 
 A site row has a primary `domain`; further domains it may send from go into
 `site_domains` (`site_id`, `domain`). Subdomains of any of them are accepted.
-`retention_days` (default 60) is how long raw events are meant to be kept.
+`retention_days` (default 60) is how long raw events are kept.
+
+## Daily totals and retention
+
+Raw events are kept for `retention_days`; after that only daily totals remain, in
+`daily_stats` (one row per site, UTC day, dimension and value). `/stats` reads days within
+the retention from raw events and older days from `daily_stats`, counting both the same way:
+
+- visitors: distinct daily session IDs (they rotate daily, so a range shows the sum of daily visitors)
+- sessions: pageviews of one visitor with gaps of at most 30 minutes; a bounce is a session with one page
+- pageviews: events of type `pageview` only
+
+Behaviour, e-commerce and link clicks read raw data only, so they cover the retention period.
+E-commerce events are not deleted.
+
+A cron trigger of the API (`[triggers]` in `wrangler.toml`, 02:15 UTC) runs
+`maintain()` from the store: daily totals for yesterday, then daily totals and deletion
+of raw events past the retention. To run it by hand, or without Workers, call
+`store.maintain()`. On Postgres the same steps are SQL functions, so `pg_cron` can run
+them instead:
+
+```sql
+SELECT cron.schedule('trackr-maintain', '15 2 * * *', 'SELECT trackr_maintain()');
+```
 
 ## Deploy
 
@@ -144,7 +167,7 @@ Sites and links are managed with SQL, not over the API.
 ## Database Schema
 
 See `packages/store/migrations/`: `sites`, `site_domains`, `events`, `salts`,
-`links`, `ecommerce_events`. `ts` is Unix milliseconds (INTEGER), `created_at`
+`daily_stats`, `links`, `ecommerce_events`. `ts` is Unix milliseconds (INTEGER), `created_at`
 an ISO 8601 UTC string, `props` a JSON object stored as TEXT and read with
 `json_extract()`.
 

@@ -1,4 +1,15 @@
 import { type Kysely, type RawBuilder, sql } from "kysely";
+import {
+  DAY_MS,
+  type Dimension,
+  dayOf,
+  maintain,
+  type Part,
+  readDaily,
+  readRaw,
+  rollup,
+  splitUtm,
+} from "./daily.js";
 import { type Flavor, helpers } from "./dialect.js";
 import type { Database, EcommerceEventsTable } from "./schema.js";
 
@@ -77,6 +88,13 @@ export interface TrackrStore {
   stats(siteId: string, range: Range, now?: number): Promise<Stats>;
   behavior(siteId: string, range: Range): Promise<Behavior>;
   ecommerce(siteId: string, range: Range): Promise<Ecommerce>;
+  /** Recomputes the daily totals of a site for a UTC day (`YYYY-MM-DD`) from raw events. */
+  rollup(siteId: string, day: string): Promise<void>;
+  /**
+   * Nightly job: rolls up yesterday for every site, then rolls up and deletes raw events
+   * older than the site's `retention_days`. Returns the number of deleted events.
+   */
+  maintain(now?: number): Promise<number>;
   /** Releases the connection; call once the request is done. */
   close(): Promise<void>;
 }
@@ -198,6 +216,8 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
       readStats(db, flavor, siteId, range, now),
     behavior: (siteId, range) => readBehavior(db, flavor, siteId, range),
     ecommerce: (siteId, range) => readEcommerce(db, flavor, siteId, range),
+    rollup: (siteId, day) => rollup(db, flavor, siteId, day),
+    maintain: (now = Date.now()) => maintain(db, flavor, now),
   };
 }
 
@@ -219,191 +239,123 @@ async function readStats(
   range: Range,
   now: number,
 ) {
-  const h = helpers(flavor);
-  const where = inRange(siteId, range);
-  const engagement = h.jsonInteger("props", "engagement_seconds");
-  const fiveMinutesAgo = now - 5 * 60 * 1000;
+  // Days older than the site's retention come from daily_stats, the rest from raw events.
+  const site = await db
+    .selectFrom("sites")
+    .select("retention_days")
+    .where("id", "=", siteId)
+    .executeTakeFirst();
+  const today0 = now - (now % DAY_MS);
+  const cutoff = today0 - Number(site?.retention_days ?? 60) * DAY_MS;
 
-  const [
-    overviewRows,
-    bounceRows,
-    timeseries,
-    topPages,
-    countries,
-    devices,
-    browsers,
-    os,
-    sources,
-    utm,
-    liveRows,
-  ] = await Promise.all([
-    all(
-      db,
-      sql`
-        SELECT
-          COUNT(DISTINCT CASE WHEN type = 'pageview' THEN ts || url END) as visitors,
-          COUNT(*) as pageviews,
-          COUNT(DISTINCT url) as unique_pages,
-          ROUND(AVG(${engagement})) as avg_duration
-        FROM events
-        WHERE ${where}`,
-    ),
-    all(
-      db,
-      sql`
-        WITH sessions AS (
-          SELECT ts, url, COUNT(*) as page_count
-          FROM events
-          WHERE ${where} AND type = 'pageview'
-          GROUP BY ts, url
-        )
-        SELECT
-          COALESCE(COUNT(CASE WHEN page_count = 1 THEN 1 END) * 1.0 / NULLIF(COUNT(*), 0) * 100, 0) as bounce_rate
-        FROM sessions`,
-    ),
-    all(
-      db,
-      sql`
-        SELECT
-          ${h.day("ts")} as date,
-          COUNT(DISTINCT CASE WHEN type = 'pageview' THEN ts || url END) as visitors,
-          COUNT(*) as pageviews
-        FROM events
-        WHERE ${where}
-        GROUP BY 1
-        ORDER BY 1 ASC`,
-    ),
-    all(
-      db,
-      sql`
-        SELECT
-          url,
-          COUNT(DISTINCT ts) as visitors,
-          COUNT(*) as pageviews,
-          ROUND(AVG(${engagement})) as avg_duration
-        FROM events
-        WHERE ${where} AND type = 'pageview'
-        GROUP BY url
-        ORDER BY visitors DESC
-        LIMIT 10`,
-    ),
-    all(
-      db,
-      sql`
-        SELECT ${h.jsonText("props", "country")} as country, COUNT(DISTINCT ts) as visitors
-        FROM events
-        WHERE ${where} AND ${h.jsonText("props", "country")} IS NOT NULL
-        GROUP BY 1
-        ORDER BY visitors DESC
-        LIMIT 10`,
-    ),
-    all(
-      db,
-      sql`
-        SELECT COALESCE(${h.jsonText("props", "device", "type")}, 'unknown') as device, COUNT(DISTINCT ts) as visitors
-        FROM events
-        WHERE ${where} AND type = 'pageview'
-        GROUP BY 1
-        ORDER BY visitors DESC`,
-    ),
-    all(
-      db,
-      sql`
-        SELECT COALESCE(${h.jsonText("props", "device", "browser")}, 'Other') as browser, COUNT(DISTINCT ts) as visitors
-        FROM events
-        WHERE ${where} AND type = 'pageview'
-        GROUP BY 1
-        ORDER BY visitors DESC`,
-    ),
-    all(
-      db,
-      sql`
-        SELECT COALESCE(${h.jsonText("props", "device", "os")}, 'Other') as os, COUNT(DISTINCT ts) as visitors
-        FROM events
-        WHERE ${where} AND type = 'pageview'
-        GROUP BY 1
-        ORDER BY visitors DESC`,
-    ),
-    all(
-      db,
-      sql`
-        SELECT COALESCE(referrer, 'direct') as source, COUNT(DISTINCT ts) as visitors
-        FROM events
-        WHERE ${where} AND type = 'pageview'
-        GROUP BY 1
-        ORDER BY visitors DESC
-        LIMIT 10`,
-    ),
-    all(
-      db,
-      sql`
-        SELECT
-          ${h.jsonText("props", "utm", "source")} as source,
-          ${h.jsonText("props", "utm", "medium")} as medium,
-          ${h.jsonText("props", "utm", "campaign")} as campaign,
-          COUNT(DISTINCT ts) as visitors,
-          COUNT(*) as pageviews
-        FROM events
-        WHERE ${where} AND ${h.jsonText("props", "utm", "source")} IS NOT NULL
-        GROUP BY 1, 2, 3
-        ORDER BY visitors DESC
-        LIMIT 10`,
-    ),
-    all(
-      db,
-      sql`
-        SELECT COUNT(DISTINCT ts || url) as count
-        FROM events
-        WHERE site_id = ${siteId} AND ts >= ${fiveMinutesAgo} AND type = 'pageview'`,
-    ),
-  ]);
+  const parts: Part[] = [];
+  if (range.from < cutoff) {
+    parts.push(
+      await readDaily(
+        db,
+        siteId,
+        dayOf(range.from),
+        dayOf(Math.min(range.to, cutoff - 1)),
+      ),
+    );
+  }
+  if (range.to >= cutoff) {
+    parts.push(
+      await readRaw(db, flavor, siteId, Math.max(range.from, cutoff), range.to),
+    );
+  }
 
-  const overview = overviewRows[0];
+  const live = await sql<Row>`
+    SELECT COUNT(DISTINCT COALESCE(session_id, 'e' || CAST(id AS TEXT))) AS count
+    FROM events
+    WHERE site_id = ${siteId} AND ts >= ${now - 5 * 60 * 1000} AND type = 'pageview'`.execute(
+    db,
+  );
+
+  const total = (key: keyof Omit<Part, "days" | "values">) =>
+    parts.reduce((n, p) => n + p[key], 0);
+  const sessions = total("sessions");
+  const durationCount = total("durationCount");
+
+  // Values per dimension, summed over the parts
+  const merged = new Map<
+    string,
+    {
+      visitors: number;
+      pageviews: number;
+      durationSum: number;
+      durationCount: number;
+    }
+  >();
+  for (const part of parts) {
+    for (const v of part.values) {
+      const key = `${v.dimension}\n${v.value}`;
+      const m = merged.get(key) ?? {
+        visitors: 0,
+        pageviews: 0,
+        durationSum: 0,
+        durationCount: 0,
+      };
+      m.visitors += v.visitors;
+      m.pageviews += v.pageviews;
+      m.durationSum += v.durationSum;
+      m.durationCount += v.durationCount;
+      merged.set(key, m);
+    }
+  }
+  const top = (dimension: Dimension, limit?: number) =>
+    [...merged.entries()]
+      .filter(([key]) => key.startsWith(`${dimension}\n`))
+      .map(([key, m]) => ({ value: key.slice(dimension.length + 1), ...m }))
+      .sort(
+        (a, b) =>
+          b.visitors - a.visitors ||
+          b.pageviews - a.pageviews ||
+          a.value.localeCompare(b.value),
+      )
+      .slice(0, limit);
+  const avg = (sum: number, count: number) =>
+    count > 0 ? Math.round(sum / count) : 0;
+
   return {
     overview: {
-      visitors: Number(overview.visitors) || 0,
-      pageviews: Number(overview.pageviews) || 0,
-      bounce_rate: Number(Number(bounceRows[0]?.bounce_rate).toFixed(1)) || 0,
-      avg_duration: Number(overview.avg_duration) || 0,
-      live: Number(liveRows[0].count) || 0,
+      visitors: total("visitors"),
+      pageviews: total("pageviews"),
+      bounce_rate:
+        sessions > 0
+          ? Number(((total("bounces") / sessions) * 100).toFixed(1))
+          : 0,
+      avg_duration: avg(total("durationSum"), durationCount),
+      live: Number(live.rows[0].count) || 0,
     },
-    timeseries: timeseries.map((row) => ({
-      date: String(row.date),
-      visitors: Number(row.visitors),
-      pageviews: Number(row.pageviews),
+    timeseries: parts.flatMap((p) => p.days),
+    top_pages: top("page", 10).map((r) => ({
+      url: r.value,
+      visitors: r.visitors,
+      pageviews: r.pageviews,
+      avg_duration: avg(r.durationSum, r.durationCount),
     })),
-    top_pages: topPages.map((row) => ({
-      url: String(row.url),
-      visitors: Number(row.visitors),
-      pageviews: Number(row.pageviews),
-      avg_duration: Number(row.avg_duration) || 0,
+    countries: top("country", 10).map((r) => ({
+      country: r.value,
+      visitors: r.visitors,
     })),
-    countries: countries.map((row) => ({
-      country: String(row.country),
-      visitors: Number(row.visitors),
+    devices: top("device").map((r) => ({
+      device: r.value,
+      visitors: r.visitors,
     })),
-    devices: devices.map((row) => ({
-      device: String(row.device),
-      visitors: Number(row.visitors),
+    browsers: top("browser").map((r) => ({
+      browser: r.value,
+      visitors: r.visitors,
     })),
-    browsers: browsers.map((row) => ({
-      browser: String(row.browser),
-      visitors: Number(row.visitors),
+    os: top("os").map((r) => ({ os: r.value, visitors: r.visitors })),
+    sources: top("referrer", 10).map((r) => ({
+      source: r.value,
+      visitors: r.visitors,
     })),
-    os: os.map((row) => ({
-      os: String(row.os),
-      visitors: Number(row.visitors),
-    })),
-    sources: sources.map((row) => ({
-      source: String(row.source),
-      visitors: Number(row.visitors),
-    })),
-    utm_campaigns: utm.map((row) => ({
-      source: row.source as string | null,
-      medium: row.medium as string | null,
-      campaign: row.campaign as string | null,
-      visitors: Number(row.visitors),
-      pageviews: Number(row.pageviews),
+    utm_campaigns: top("utm", 10).map((r) => ({
+      ...splitUtm(r.value),
+      visitors: r.visitors,
+      pageviews: r.pageviews,
     })),
   };
 }

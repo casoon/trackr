@@ -67,5 +67,22 @@ app.route("/stats", stats);
 app.route("/behavior", behavior);
 app.route("/links", links);
 
-export default app;
+/**
+ * Nightly cron (wrangler.toml `[triggers]`): daily totals for yesterday, then daily totals
+ * and deletion of raw events older than each site's retention.
+ */
+async function scheduled(
+  controller: ScheduledController,
+  env: AppEnv["Bindings"],
+): Promise<void> {
+  const store = openStore(env);
+  try {
+    const deleted = await store.maintain(controller.scheduledTime);
+    console.log(`trackr maintain: ${deleted} raw events deleted`);
+  } finally {
+    await store.close();
+  }
+}
+
+export default { fetch: app.fetch, scheduled };
 export type AppType = typeof app;
