@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import type { Bindings } from "./db";
+import { type AppEnv, openStore } from "./db";
 import behavior from "./routes/behavior";
 import collect from "./routes/collect";
 import ecommerce from "./routes/ecommerce";
@@ -8,7 +8,19 @@ import links, { handleLinkRedirect } from "./routes/links";
 import pixel from "./routes/pixel";
 import stats from "./routes/stats";
 
-const app = new Hono<{ Bindings: Bindings }>();
+const app = new Hono<AppEnv>();
+
+// One store per request; a Postgres connection opens on the first query and is
+// released when the response is ready (Hyperdrive keeps the pool, not the Worker).
+app.use("*", async (c, next) => {
+  const store = openStore(c.env);
+  c.set("store", store);
+  try {
+    await next();
+  } finally {
+    await store.close();
+  }
+});
 
 // Public ingest endpoints: open CORS (the handlers only accept the demo site id)
 app.use(

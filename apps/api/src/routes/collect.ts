@@ -8,15 +8,15 @@ import {
 import type { EventWithSite } from "@trackr/shared";
 import { validateDomain } from "@trackr/shared";
 import { Hono } from "hono";
-import { type Bindings, storeFor } from "../db";
+import type { AppEnv } from "../db";
 import { isDemoSite } from "../demo";
 import { sessionIdFor } from "../session";
 
-const collect = new Hono<{ Bindings: Bindings }>();
+const collect = new Hono<AppEnv>();
 
 collect.post("/", async (c) => {
   try {
-    const store = storeFor(c.env);
+    const store = c.var.store;
     const body = await c.req.json<unknown>();
 
     const errors = validateEvent(body, { requireSiteId: true });
@@ -46,7 +46,7 @@ collect.post("/", async (c) => {
       return c.json({ error: "Invalid siteId" }, 403);
     }
 
-    if (!validateDomain(event.url, site.domain)) {
+    if (!site.domains.some((domain) => validateDomain(event.url, domain))) {
       return c.json({ error: "Domain not allowed for this site" }, 403);
     }
 

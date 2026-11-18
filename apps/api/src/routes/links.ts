@@ -1,8 +1,8 @@
 import { type Context, Hono } from "hono";
-import { type Bindings, storeFor } from "../db";
+import type { AppEnv } from "../db";
 import { isDemoSite } from "../demo";
 
-const links = new Hono<{ Bindings: Bindings }>();
+const links = new Hono<AppEnv>();
 
 /**
  * GET /links/:siteId
@@ -16,7 +16,7 @@ const links = new Hono<{ Bindings: Bindings }>();
 
 links.get("/:siteId", async (c) => {
   try {
-    const store = storeFor(c.env);
+    const store = c.var.store;
     const siteId = c.req.param("siteId");
     if (!isDemoSite(c.env, siteId)) {
       return c.json({ error: "Not found" }, 404);
@@ -38,9 +38,9 @@ links.get("/:siteId", async (c) => {
  * Redirect handler — mount this at GET /l/:code in index.ts
  */
 export async function handleLinkRedirect(
-  c: Context<{ Bindings: Bindings }>,
+  c: Context<AppEnv>,
 ): Promise<Response> {
-  const store = storeFor(c.env);
+  const store = c.var.store;
   const code = c.req.param("code");
   const demoSiteId = c.env.DEMO_SITE_ID;
 

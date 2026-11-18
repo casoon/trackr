@@ -19,6 +19,9 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **Server:** `country` is filled from the `CF-IPCountry` header (`countryHeader` to change or switch off).
 - **Server:** `validateEvent()`, `getClientIp()`, `getCountry()` and `hostAllowed()` are exported.
 - **Store:** `salt(siteId, day)` keeps the daily salt in the database and deletes earlier days; events store the session ID (migration 0002).
+- **Store:** A site can have further domains in `site_domains` and a `retention_days` setting (migration 0003); `getSite()` returns `domains` and `retention_days`.
+- **Store:** `postgresStore()` from `@casoon/trackr-store/postgres` and `migrate:postgres` to apply the migrations to `DATABASE_URL`.
+- **API:** Runs on Postgres through a Hyperdrive binding instead of D1; `/collect` accepts events from every domain of the site.
 
 - **Store:** `packages/store` (`@casoon/trackr-store`, not yet published) reads and writes all analytics data through one interface on Postgres and on SQLite / Cloudflare D1, with migrations for both. The API uses it on D1.
 - **Server:** `detectDevice`, `detectBrowser` and `detectOs` are exported from `@casoon/trackr/server`.

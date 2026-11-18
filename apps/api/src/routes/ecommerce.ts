@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { type Bindings, storeFor } from "../db";
+import type { AppEnv } from "../db";
 import { isDemoSite } from "../demo";
 
 interface EcommerceEvent {
@@ -18,12 +18,12 @@ interface EcommerceEvent {
   ts: number;
 }
 
-const ecommerce = new Hono<{ Bindings: Bindings }>();
+const ecommerce = new Hono<AppEnv>();
 
 // Track e-commerce event
 ecommerce.post("/track", async (c) => {
   try {
-    const store = storeFor(c.env);
+    const store = c.var.store;
     const { siteId, ...eventData } = await c.req.json<EcommerceEvent>();
 
     if (!siteId) {
@@ -51,7 +51,7 @@ ecommerce.post("/track", async (c) => {
 // Get e-commerce analytics
 ecommerce.get("/:siteId", async (c) => {
   try {
-    const store = storeFor(c.env);
+    const store = c.var.store;
     const siteId = c.req.param("siteId");
     if (!isDemoSite(c.env, siteId)) {
       return c.json({ error: "Not found" }, 404);

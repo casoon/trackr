@@ -10,7 +10,11 @@ type Row = Record<string, any>;
 export interface Site {
   id: string;
   name: string;
+  /** Primary domain */
   domain: string;
+  /** `domain` followed by the further domains in `site_domains` */
+  domains: string[];
+  retention_days: number;
   created_at: string;
 }
 
@@ -73,6 +77,8 @@ export interface TrackrStore {
   stats(siteId: string, range: Range, now?: number): Promise<Stats>;
   behavior(siteId: string, range: Range): Promise<Behavior>;
   ecommerce(siteId: string, range: Range): Promise<Ecommerce>;
+  /** Releases the connection; call once the request is done. */
+  close(): Promise<void>;
 }
 
 export type Stats = Awaited<ReturnType<typeof readStats>>;
@@ -81,13 +87,28 @@ export type Ecommerce = Awaited<ReturnType<typeof readEcommerce>>;
 
 export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
   return {
+    async close() {
+      await db.destroy();
+    },
+
     async getSite(siteId) {
       const site = await db
         .selectFrom("sites")
-        .select(["id", "name", "domain", "created_at"])
+        .select(["id", "name", "domain", "retention_days", "created_at"])
         .where("id", "=", siteId)
         .executeTakeFirst();
-      return site ?? null;
+      if (!site) return null;
+      const more = await db
+        .selectFrom("site_domains")
+        .select("domain")
+        .where("site_id", "=", siteId)
+        .orderBy("domain")
+        .execute();
+      return {
+        ...site,
+        retention_days: Number(site.retention_days),
+        domains: [site.domain, ...more.map((r) => r.domain)],
+      };
     },
 
     async insertEvent(event) {

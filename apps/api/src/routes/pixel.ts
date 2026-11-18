@@ -1,9 +1,9 @@
 import { Hono } from "hono";
-import { type Bindings, storeFor } from "../db";
+import type { AppEnv } from "../db";
 import { isDemoSite } from "../demo";
 import { sessionIdFor } from "../session";
 
-const pixel = new Hono<{ Bindings: Bindings }>();
+const pixel = new Hono<AppEnv>();
 
 // Minimal 1×1 transparent GIF (43 bytes)
 const TRANSPARENT_GIF = new Uint8Array([
@@ -40,7 +40,7 @@ pixel.get("/", async (c) => {
   }
 
   try {
-    const store = storeFor(c.env);
+    const store = c.var.store;
 
     const site = await store.getSite(siteId);
     if (!site) return gifResponse();

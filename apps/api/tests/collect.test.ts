@@ -62,7 +62,7 @@ describe("POST /collect", () => {
         ts: Date.now(),
       },
       {},
-      {},
+      { DB: getTestDb() },
     );
     expect(res.status).toBe(403);
   });
@@ -76,6 +76,23 @@ describe("POST /collect", () => {
       ts: Date.now(),
     });
     expect(res.status).toBe(403);
+  });
+
+  it("accepts further domains of the site", async () => {
+    const site = await createDemoSite();
+    const send = () =>
+      collect({
+        siteId: site.id,
+        type: "pageview",
+        url: "https://www.casoon.dev/page",
+        ts: Date.now(),
+      });
+    expect((await send()).status).toBe(403);
+    await getTestDb()
+      .prepare("INSERT INTO site_domains (site_id, domain) VALUES (?, ?)")
+      .bind(site.id, "casoon.dev")
+      .run();
+    expect((await send()).status).toBe(200);
   });
 
   it("accepts a valid pageview and stores it", async () => {

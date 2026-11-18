@@ -31,6 +31,10 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
     ])
     .execute();
   await db
+    .insertInto("site_domains")
+    .values({ site_id: SITE, domain: "example.org" })
+    .execute();
+  await db
     .insertInto("links")
     .values({ code: "abc", site_id: SITE, url: "https://example.com/x" })
     .execute();
@@ -174,7 +178,7 @@ async function postgresSetup(url: string): Promise<Setup> {
       pool: new pg.Pool({ connectionString: url, max: 4 }),
     }),
   });
-  await sql`DROP TABLE IF EXISTS ecommerce_events, links, events, sites, salts, trackr_migrations`.execute(
+  await sql`DROP TABLE IF EXISTS ecommerce_events, links, events, site_domains, sites, salts, trackr_migrations`.execute(
     db,
   );
   await migrate(db, "postgres");
@@ -227,6 +231,8 @@ describe.each(setups)("store on %s", (flavor, create) => {
       id: SITE,
       name: "Site",
       domain: "example.com",
+      domains: ["example.com", "example.org"],
+      retention_days: 60,
       created_at: 24,
     });
     expect(r.missingSite).toBeNull();

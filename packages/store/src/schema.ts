@@ -10,6 +10,13 @@ export interface Database {
   links: LinksTable;
   ecommerce_events: EcommerceEventsTable;
   salts: SaltsTable;
+  site_domains: SiteDomainsTable;
+}
+
+/** Further domains of a site besides `sites.domain`. */
+export interface SiteDomainsTable {
+  site_id: string;
+  domain: string;
 }
 
 /** Secret daily salt per site for the session hash; rows of past days are deleted. */
@@ -24,6 +31,8 @@ export interface SitesTable {
   id: string;
   name: string;
   domain: string;
+  /** Days raw events are kept */
+  retention_days: Generated<number>;
   created_at: Generated<string>;
 }
 

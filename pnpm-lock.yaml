@@ -91,6 +91,9 @@ importers:
       kysely-d1:
         specifier: ^0.4.0
         version: 0.4.0(kysely@0.29.9)
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261117.1
@@ -107,9 +110,6 @@ importers:
       better-sqlite3:
         specifier: ^13.2.0
         version: 13.2.0
-      pg:
-        specifier: ^8.23.1
-        version: 8.23.1
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

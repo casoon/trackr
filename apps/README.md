@@ -26,7 +26,7 @@ endpoints reject every other site id; without `DEMO_SITE_ID` they reject all.
 
 - **API:** Hono on Cloudflare Workers
 - **Frontend:** Astro + Alpine.js + Chart.js
-- **Database:** Cloudflare D1 (`trackr`, binding `DB`), read and written only through `@casoon/trackr-store` (`packages/store`)
+- **Database:** Cloudflare D1 (`trackr`, binding `DB`) or Postgres through Hyperdrive (binding `HYPERDRIVE`), read and written only through `@casoon/trackr-store` (`packages/store`)
 - **Deployment:** Cloudflare Workers
 
 ## Development
@@ -67,6 +67,39 @@ pnpm db:migrate:remote   # remote D1 "trackr" (before deploying code that needs 
 A new D1 database also needs the demo site row:
 `pnpm wrangler d1 execute DB --local --file seeds/demo_site.sql` (or `--remote`).
 
+## Postgres
+
+The API uses Postgres instead of D1 when `wrangler.toml` has a Hyperdrive binding
+named `HYPERDRIVE`; it then ignores `DB`. Any Postgres 15 or newer works (Supabase,
+Neon, a server of your own).
+
+```bash
+# Apply the migrations (direct connection, not through Hyperdrive)
+DATABASE_URL=postgres://user:password@host:5432/db pnpm --filter @casoon/trackr-store migrate:postgres
+
+# Hyperdrive config in front of the same database
+pnpm wrangler hyperdrive create trackr --connection-string="postgres://user:password@host:5432/db"
+```
+
+Then add the binding with the id wrangler prints, and insert the site rows
+(`seeds/demo_site.sql` works on Postgres too):
+
+```toml
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "<id>"
+```
+
+Locally, `wrangler dev` connects to the database in `localConnectionString` (or the
+`CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` variable); the URL must
+contain a user and a password, even if the server does not check it.
+
+## Sites
+
+A site row has a primary `domain`; further domains it may send from go into
+`site_domains` (`site_id`, `domain`). Subdomains of any of them are accepted.
+`retention_days` (default 60) is how long raw events are meant to be kept.
+
 ## Deploy
 
 ```bash
@@ -89,7 +122,7 @@ All `:siteId` / `siteId` values must be the demo site id; anything else answers 
 | `GET` | `/ecommerce/:siteId` | E-commerce metrics |
 | `GET` | `/links/:siteId` | Links of the demo site with click counts |
 
-Sites and links are managed with SQL (see `apps/api/migrations/`), not over the API.
+Sites and links are managed with SQL, not over the API.
 
 ### Stats Response Shape
 
@@ -110,7 +143,7 @@ Sites and links are managed with SQL (see `apps/api/migrations/`), not over the 
 
 ## Database Schema
 
-D1 (SQLite), see `apps/api/migrations/0001_init.sql`: `sites`, `events`,
+See `packages/store/migrations/`: `sites`, `site_domains`, `events`, `salts`,
 `links`, `ecommerce_events`. `ts` is Unix milliseconds (INTEGER), `created_at`
 an ISO 8601 UTC string, `props` a JSON object stored as TEXT and read with
 `json_extract()`.

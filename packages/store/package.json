@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./d1": "./src/d1.ts",
+    "./postgres": "./src/postgres.ts",
     "./migrate": "./src/migrate.ts"
   },
   "files": [
@@ -16,15 +17,18 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "migrate:postgres": "node src/cli.ts"
   },
   "scripts-info": {
     "test": "Testet den Store gegen SQLite und, wenn TRACKR_TEST_PG gesetzt ist, gegen Postgres",
-    "typecheck": "Prüft die TypeScript-Typen ohne Ausgabe"
+    "typecheck": "Prüft die TypeScript-Typen ohne Ausgabe",
+    "migrate:postgres": "Wendet die Postgres-Migrationen auf DATABASE_URL an"
   },
   "dependencies": {
     "kysely": "^0.29.9",
-    "kysely-d1": "^0.4.0"
+    "kysely-d1": "^0.4.0",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261117.1",
@@ -32,7 +36,6 @@
     "@types/node": "^24.19.2",
     "@types/pg": "^8.23.1",
     "better-sqlite3": "^13.2.0",
-    "pg": "^8.23.1",
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"
   }
