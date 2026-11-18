@@ -7,9 +7,11 @@ export {
   type NewEcommerceEvent,
   type NewEvent,
   type Range,
+  type SecretSummary,
   type SessionUser,
   type Site,
   type Stats,
   type TrackrStore,
   type User,
+  type UserSummary,
 } from "./store.js";

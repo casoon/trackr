@@ -1,6 +1,8 @@
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect } from "vitest";
 import { getPlatformProxy } from "wrangler";
+import app from "../src/index";
+import { hashPassword } from "../src/password";
 import { TEST_PERSIST_DIR } from "./globalSetup";
 
 export const DEMO_SITE_ID = "2addac0b-14f6-4118-8bf5-36389b2c0c6f";
@@ -76,4 +78,65 @@ export async function createOtherSite(
     .first<SiteRow>();
   if (!site) throw new Error("Insert failed");
   return site;
+}
+
+// ─── Accounts ───
+
+export const ORIGIN = "http://localhost";
+export const PASSWORD = "correct horse battery staple";
+
+export async function createUser(
+  email: string,
+  role: "admin" | "viewer",
+  siteIds: string[] = [],
+) {
+  const id = crypto.randomUUID();
+  const db = getTestDb();
+  await db
+    .prepare(
+      "INSERT INTO users (id, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(
+      id,
+      email,
+      await hashPassword(PASSWORD),
+      role,
+      new Date().toISOString(),
+    )
+    .run();
+  for (const siteId of siteIds) {
+    await db
+      .prepare("INSERT INTO user_sites (user_id, site_id) VALUES (?, ?)")
+      .bind(id, siteId)
+      .run();
+  }
+  return id;
+}
+
+export function login(email: string, password = PASSWORD, origin = ORIGIN) {
+  return app.fetch(
+    new Request(`${ORIGIN}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: origin },
+      body: JSON.stringify({ email, password }),
+    }),
+    demoEnv(),
+  );
+}
+
+/** Signs in and returns the cookie header for further requests. */
+export async function session(email: string): Promise<string> {
+  const res = await login(email);
+  expect(res.status).toBe(200);
+  const cookie = res.headers.get("set-cookie") ?? "";
+  return cookie.split(";")[0];
+}
+
+export function get(path: string, cookie?: string) {
+  return app.fetch(
+    new Request(`${ORIGIN}${path}`, {
+      headers: cookie ? { Cookie: cookie } : {},
+    }),
+    demoEnv(),
+  );
 }

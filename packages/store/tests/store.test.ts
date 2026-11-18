@@ -560,3 +560,81 @@ describe.each(setups)("accounts on %s", (_flavor, create) => {
     expect(await store.getSessionUser("live", now)).toBeNull();
   });
 });
+
+describe.each(setups)("admin on %s", (_flavor, create) => {
+  let setup: Setup;
+
+  beforeAll(async () => {
+    setup = await create();
+  });
+
+  afterAll(async () => {
+    await setup?.db.destroy();
+  });
+
+  it("manages sites, domains and secrets", async () => {
+    const { store } = setup;
+    await store.createSite({ id: "s1", name: "One", domain: "one.example" });
+    await store.updateSite("s1", { name: "Uno", retention_days: 30 });
+    await store.addDomain("s1", "uno.example");
+    await store.addDomain("s1", "uno.example");
+    await store.addSecret("s1", "a".repeat(64));
+    let site = await store.getSite("s1");
+    expect(site).toMatchObject({
+      name: "Uno",
+      retention_days: 30,
+      domains: ["one.example", "uno.example"],
+      secret_hashes: ["a".repeat(64)],
+    });
+    expect(await store.listSecrets("s1")).toEqual([
+      { secret_hash: "a".repeat(64), created_at: expect.any(String) },
+    ]);
+
+    await store.removeDomain("s1", "uno.example");
+    await store.removeSecret("s1", "a".repeat(64));
+    site = await store.getSite("s1");
+    expect(site?.domains).toEqual(["one.example"]);
+    expect(site?.secret_hashes).toEqual([]);
+  });
+
+  it("manages users, their sites and sessions", async () => {
+    const { store, db } = setup;
+    await store.createSite({ id: "s2", name: "Two", domain: "two.example" });
+    await store.createUser({
+      id: "u2",
+      email: "Two@Example.com",
+      role: "viewer",
+      password_hash: "old",
+    });
+    await store.updateUser("u2", { site_ids: ["s2"] });
+    await store.createSession({
+      id_hash: "s",
+      user_id: "u2",
+      expires_at: Date.now() + 60_000,
+    });
+    expect(await store.listUsers()).toEqual([
+      {
+        id: "u2",
+        email: "two@example.com",
+        role: "viewer",
+        site_ids: ["s2"],
+        created_at: expect.any(String),
+      },
+    ]);
+
+    // A new password ends the sessions
+    await store.updateUser("u2", { password_hash: "new", role: "admin" });
+    expect(await store.getSessionUser("s")).toBeNull();
+    expect(await store.getUserByEmail("two@example.com")).toMatchObject({
+      role: "admin",
+      password_hash: "new",
+    });
+
+    // Deleting the site removes the assignment, deleting the user the account
+    await store.deleteSite("s2");
+    expect((await store.listUsers())[0].site_ids).toEqual([]);
+    await store.deleteUser("u2");
+    expect(await store.listUsers()).toEqual([]);
+    expect(await db.selectFrom("user_sites").selectAll().execute()).toEqual([]);
+  });
+});

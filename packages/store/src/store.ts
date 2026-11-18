@@ -48,6 +48,21 @@ export interface SessionUser {
   site_ids: string[];
 }
 
+/** A portal account as the admin area lists it. */
+export interface UserSummary {
+  id: string;
+  email: string;
+  role: Role;
+  site_ids: string[];
+  created_at: string;
+}
+
+/** A forwarding secret as the admin area lists it: only its hash is stored. */
+export interface SecretSummary {
+  secret_hash: string;
+  created_at: string;
+}
+
 export interface NewEvent {
   site_id: string;
   type: "pageview" | "event";
@@ -103,6 +118,39 @@ export interface TrackrStore {
   /** The account of an unexpired session. */
   getSessionUser(idHash: string, now?: number): Promise<SessionUser | null>;
   deleteSession(idHash: string): Promise<void>;
+
+  // Admin area
+  createSite(site: {
+    id: string;
+    name: string;
+    domain: string;
+    retention_days?: number;
+  }): Promise<void>;
+  updateSite(
+    siteId: string,
+    changes: { name?: string; domain?: string; retention_days?: number },
+  ): Promise<void>;
+  /** Deletes the site with its events, totals, links, domains, secrets and assignments. */
+  deleteSite(siteId: string): Promise<void>;
+  addDomain(siteId: string, domain: string): Promise<void>;
+  removeDomain(siteId: string, domain: string): Promise<void>;
+  listSecrets(siteId: string): Promise<SecretSummary[]>;
+  addSecret(siteId: string, secretHash: string): Promise<void>;
+  removeSecret(siteId: string, secretHash: string): Promise<void>;
+  listUsers(): Promise<UserSummary[]>;
+  createUser(user: {
+    id: string;
+    email: string;
+    role: Role;
+    password_hash: string;
+  }): Promise<void>;
+  /** Changes role, password or assigned sites; a new password ends all sessions. */
+  updateUser(
+    userId: string,
+    changes: { role?: Role; password_hash?: string; site_ids?: string[] },
+  ): Promise<void>;
+  /** Deletes the account with its sessions and assignments. */
+  deleteUser(userId: string): Promise<void>;
   insertEvent(event: NewEvent): Promise<void>;
   insertEcommerceEvent(event: NewEcommerceEvent): Promise<void>;
   /**
@@ -223,6 +271,155 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
 
     async deleteSession(idHash) {
       await db.deleteFrom("sessions").where("id_hash", "=", idHash).execute();
+    },
+
+    async createSite(site) {
+      await db
+        .insertInto("sites")
+        .values({
+          id: site.id,
+          name: site.name,
+          domain: site.domain,
+          ...(site.retention_days !== undefined && {
+            retention_days: site.retention_days,
+          }),
+          created_at: new Date().toISOString(),
+        })
+        .execute();
+    },
+
+    async updateSite(siteId, changes) {
+      if (Object.keys(changes).length === 0) return;
+      await db
+        .updateTable("sites")
+        .set(changes)
+        .where("id", "=", siteId)
+        .execute();
+    },
+
+    async deleteSite(siteId) {
+      // Explicit, so it also holds where SQLite does not enforce foreign keys
+      for (const table of [
+        "events",
+        "ecommerce_events",
+        "links",
+        "daily_stats",
+        "site_domains",
+        "site_secrets",
+        "salts",
+        "user_sites",
+      ] as const) {
+        await db.deleteFrom(table).where("site_id", "=", siteId).execute();
+      }
+      await db.deleteFrom("sites").where("id", "=", siteId).execute();
+    },
+
+    async addDomain(siteId, domain) {
+      await db
+        .insertInto("site_domains")
+        .values({ site_id: siteId, domain })
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+    },
+
+    async removeDomain(siteId, domain) {
+      await db
+        .deleteFrom("site_domains")
+        .where("site_id", "=", siteId)
+        .where("domain", "=", domain)
+        .execute();
+    },
+
+    async listSecrets(siteId) {
+      return db
+        .selectFrom("site_secrets")
+        .select(["secret_hash", "created_at"])
+        .where("site_id", "=", siteId)
+        .orderBy("created_at")
+        .execute();
+    },
+
+    async addSecret(siteId, secretHash) {
+      await db
+        .insertInto("site_secrets")
+        .values({
+          site_id: siteId,
+          secret_hash: secretHash,
+          created_at: new Date().toISOString(),
+        })
+        .execute();
+    },
+
+    async removeSecret(siteId, secretHash) {
+      await db
+        .deleteFrom("site_secrets")
+        .where("site_id", "=", siteId)
+        .where("secret_hash", "=", secretHash)
+        .execute();
+    },
+
+    async listUsers() {
+      const [users, assignments] = await Promise.all([
+        db
+          .selectFrom("users")
+          .select(["id", "email", "role", "created_at"])
+          .orderBy("email")
+          .execute(),
+        db
+          .selectFrom("user_sites")
+          .select(["user_id", "site_id"])
+          .orderBy("site_id")
+          .execute(),
+      ]);
+      return users.map((user) => ({
+        ...user,
+        site_ids: assignments
+          .filter((a) => a.user_id === user.id)
+          .map((a) => a.site_id),
+      }));
+    },
+
+    async createUser(user) {
+      await db
+        .insertInto("users")
+        .values({
+          ...user,
+          email: user.email.trim().toLowerCase(),
+          created_at: new Date().toISOString(),
+        })
+        .execute();
+    },
+
+    async updateUser(userId, changes) {
+      const { site_ids, ...columns } = changes;
+      if (Object.keys(columns).length > 0) {
+        await db
+          .updateTable("users")
+          .set(columns)
+          .where("id", "=", userId)
+          .execute();
+      }
+      if (columns.password_hash) {
+        await db.deleteFrom("sessions").where("user_id", "=", userId).execute();
+      }
+      if (site_ids) {
+        await db
+          .deleteFrom("user_sites")
+          .where("user_id", "=", userId)
+          .execute();
+        if (site_ids.length > 0) {
+          await db
+            .insertInto("user_sites")
+            .values(site_ids.map((site_id) => ({ user_id: userId, site_id })))
+            .execute();
+        }
+      }
+    },
+
+    async deleteUser(userId) {
+      await db.deleteFrom("sessions").where("user_id", "=", userId).execute();
+      await db.deleteFrom("user_sites").where("user_id", "=", userId).execute();
+      await db.deleteFrom("users").where("id", "=", userId).execute();
     },
 
     async insertEvent(event) {

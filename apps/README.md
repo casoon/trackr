@@ -118,6 +118,12 @@ Locally, `wrangler dev` connects to the database in `localConnectionString` (or 
 `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` variable); the URL must
 contain a user and a password, even if the server does not check it.
 
+## Admin area
+
+Admins manage sites and accounts at `/admin/`: add and delete sites, further domains,
+retention and forwarding secrets; add accounts, set their role and sites, give them a new
+password, delete them. New secrets and passwords are shown once and stored as hashes.
+
 ## Sites
 
 A site row has a primary `domain`; further domains it may send from go into
@@ -126,9 +132,9 @@ A site row has a primary `domain`; further domains it may send from go into
 
 A server on the site's domain can forward events with the visitor's IP, User-Agent and
 country ([Forwarding](https://casoon.github.io/trackr/docs/guides/forwarding/)). It needs a
-secret whose SHA-256 is in `site_secrets`; `pnpm --filter @trackr/api site-secret <siteId>`
-prints a new secret and the `INSERT` for its hash. Rows can be added before old ones are
-deleted, for rotation.
+secret whose SHA-256 is in `site_secrets`, created in the admin area (or with
+`pnpm --filter @trackr/api site-secret <siteId>`, which prints the secret and the `INSERT`
+for its hash). A new secret can be added before the old one is revoked, for rotation.
 
 ## Daily totals and retention
 
@@ -172,6 +178,7 @@ site in the database (from its domains, or forwarded with its secret); read rout
 | `POST` | `/auth/logout` | End the session |
 | `GET` | `/auth/me` | The signed-in account, or 401 |
 | `GET` | `/sites` | Sites the request may read (the demo site is marked `demo`) |
+| `GET`, `POST`, `PATCH`, `DELETE` | `/admin/sites…`, `/admin/users…` | Admin area (admins only) |
 | `POST` | `/collect` | Ingest a tracking event |
 | `GET` | `/pixel.gif?siteId=&url=` | Transparent GIF pageview |
 | `POST` | `/ecommerce/track` | Ingest an e-commerce event |

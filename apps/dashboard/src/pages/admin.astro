@@ -1,0 +1,231 @@
+---
+import DashboardLayout from "../layouts/DashboardLayout.astro";
+---
+
+<DashboardLayout title="Admin">
+  <div x-data="adminArea()" class="admin">
+    <template x-if="denied">
+      <p class="panel glass-frosted">The admin area is for signed-in admins. <a href="/login/">Sign in</a></p>
+    </template>
+
+    <template x-if="shown">
+      <div class="panel glass-frosted shown" role="status">
+        <p x-text="shown.label"></p>
+        <code x-text="shown.value"></code>
+        <p class="hint">Shown once: copy it now. Only its hash is stored.</p>
+        <button type="button" @click="shown = null">Done</button>
+      </div>
+    </template>
+
+    <p class="error" role="alert" x-show="error" x-text="error"></p>
+
+    <section class="panel glass-frosted" x-show="ready">
+      <h2>Sites</h2>
+      <template x-for="site in sites" :key="site.id">
+        <article class="item">
+          <header>
+            <strong x-text="site.name"></strong>
+            <span class="muted" x-text="site.domain"></span>
+            <span class="badge" x-show="site.demo">public demo</span>
+            <button type="button" class="danger" @click="deleteSite(site)">Delete</button>
+          </header>
+          <p class="muted small">Site id: <code x-text="site.id"></code></p>
+
+          <div class="row">
+            <span class="label">Further domains</span>
+            <template x-for="d in site.domains" :key="d">
+              <span class="chip"><span x-text="d"></span>
+                <button type="button" :aria-label="`Remove ${d}`" @click="call('DELETE', `/sites/${site.id}/domains/${encodeURIComponent(d)}`)">×</button>
+              </span>
+            </template>
+            <form @submit.prevent="addDomain(site, $event.target)">
+              <input name="domain" placeholder="www.example.com" aria-label="Add a domain" required />
+              <button>Add</button>
+            </form>
+          </div>
+
+          <div class="row">
+            <span class="label">Raw events kept</span>
+            <form @submit.prevent="call('PATCH', `/sites/${site.id}`, { retention_days: Number($event.target.days.value) })">
+              <input name="days" type="number" min="1" max="3650" :value="site.retention_days" aria-label="Days" class="narrow" /> days
+              <button>Save</button>
+            </form>
+          </div>
+
+          <div class="row">
+            <span class="label">Forwarding secrets</span>
+            <template x-for="s in site.secrets" :key="s.secret_hash">
+              <span class="chip"><span x-text="`${s.secret_hash.slice(0, 8)}… from ${s.created_at.slice(0, 10)}`"></span>
+                <button type="button" aria-label="Revoke secret" @click="confirm('Revoke this secret? Servers using it can no longer forward.') && call('DELETE', `/sites/${site.id}/secrets/${s.secret_hash}`)">×</button>
+              </span>
+            </template>
+            <button type="button" @click="newSecret(site)">New secret</button>
+          </div>
+        </article>
+      </template>
+
+      <form class="add" @submit.prevent="addSite($event.target)">
+        <h3>Add a site</h3>
+        <input name="name" placeholder="Name" aria-label="Name" required />
+        <input name="domain" placeholder="example.com" aria-label="Domain" required />
+        <button>Add site</button>
+      </form>
+    </section>
+
+    <section class="panel glass-frosted" x-show="ready">
+      <h2>Accounts</h2>
+      <template x-for="u in users" :key="u.id">
+        <article class="item">
+          <header>
+            <strong x-text="u.email"></strong>
+            <select :aria-label="`Role of ${u.email}`" @change="call('PATCH', `/users/${u.id}`, { role: $event.target.value })">
+              <option value="admin" :selected="u.role === 'admin'">admin</option>
+              <option value="viewer" :selected="u.role === 'viewer'">viewer</option>
+            </select>
+            <button type="button" @click="resetPassword(u)">New password</button>
+            <button type="button" class="danger" @click="confirm(`Delete ${u.email}?`) && call('DELETE', `/users/${u.id}`)">Delete</button>
+          </header>
+          <div class="row" x-show="u.role === 'viewer'">
+            <span class="label">Sees</span>
+            <template x-for="site in sites" :key="site.id">
+              <label class="check">
+                <input type="checkbox" :checked="u.site_ids.includes(site.id)" @change="toggleSite(u, site.id, $event.target.checked)" />
+                <span x-text="site.name"></span>
+              </label>
+            </template>
+          </div>
+        </article>
+      </template>
+
+      <form class="add" @submit.prevent="addUser($event.target)">
+        <h3>Add an account</h3>
+        <input name="email" type="email" placeholder="name@example.com" aria-label="Email" required />
+        <select name="role" aria-label="Role">
+          <option value="viewer">viewer</option>
+          <option value="admin">admin</option>
+        </select>
+        <button>Add account</button>
+      </form>
+    </section>
+  </div>
+
+  <script is:inline>
+    window.adminArea = function adminArea() {
+      return {
+        ready: false,
+        denied: false,
+        sites: [],
+        users: [],
+        shown: null,
+        error: '',
+
+        async init() {
+          const { user } = await window.trackrSession;
+          if (user?.role !== 'admin') {
+            this.denied = true;
+            return;
+          }
+          await this.load();
+        },
+
+        async load() {
+          const [sites, users] = await Promise.all([
+            fetch('/api/admin/sites').then((r) => r.json()),
+            fetch('/api/admin/users').then((r) => r.json()),
+          ]);
+          Object.assign(this, { sites, users, ready: true });
+        },
+
+        /** Sends a change, shows an error, reloads; returns the JSON answer if any. */
+        async call(method, path, body) {
+          this.error = '';
+          const res = await fetch(`/api/admin${path}`, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          });
+          const data = res.status === 204 ? null : await res.json().catch(() => null);
+          if (!res.ok) this.error = data?.error ?? `Failed (${res.status})`;
+          await this.load();
+          return res.ok ? data : null;
+        },
+
+        /** A secret or password, shown once at the top of the page. */
+        show(label, value) {
+          this.shown = { label, value };
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+
+        async addSite(form) {
+          const ok = await this.call('POST', '/sites', { name: form.name.value, domain: form.domain.value });
+          if (ok) form.reset();
+        },
+
+        async addDomain(site, form) {
+          await this.call('POST', `/sites/${site.id}/domains`, { domain: form.domain.value });
+          if (!this.error) form.reset();
+        },
+
+        deleteSite(site) {
+          if (confirm(`Delete ${site.name} with all its data? This cannot be undone.`)) {
+            this.call('DELETE', `/sites/${site.id}`);
+          }
+        },
+
+        async newSecret(site) {
+          const data = await this.call('POST', `/sites/${site.id}/secrets`);
+          if (data) this.show(`Forwarding secret for ${site.name}`, data.secret);
+        },
+
+        async addUser(form) {
+          const email = form.email.value;
+          const data = await this.call('POST', '/users', { email, role: form.role.value });
+          if (data) {
+            form.reset();
+            this.show(`Password for ${email}`, data.password);
+          }
+        },
+
+        async resetPassword(user) {
+          if (!confirm(`New password for ${user.email}? The current one stops working.`)) return;
+          const data = await this.call('PATCH', `/users/${user.id}`, { reset_password: true });
+          if (data) this.show(`Password for ${user.email}`, data.password);
+        },
+
+        toggleSite(user, siteId, on) {
+          const ids = on ? [...user.site_ids, siteId] : user.site_ids.filter((id) => id !== siteId);
+          this.call('PATCH', `/users/${user.id}`, { site_ids: ids });
+        },
+      };
+    };
+  </script>
+
+  <style>
+    .admin { display: flex; flex-direction: column; gap: 24px; }
+    .panel { border-radius: 20px; padding: 24px; }
+    h2 { font-size: 20px; margin-bottom: 16px; letter-spacing: -0.02em; }
+    h3 { font-size: 15px; width: 100%; }
+    .item { border-top: 1px solid rgb(0 0 0 / 0.08); padding: 16px 0; display: flex; flex-direction: column; gap: 10px; }
+    .item header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .item header .danger { margin-left: auto; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+    .row form, .add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .add { border-top: 1px solid rgb(0 0 0 / 0.08); padding-top: 16px; }
+    .label { width: 160px; color: #515154; }
+    .muted { color: #6e6e73; }
+    .small { font-size: 12px; }
+    .chip { display: inline-flex; gap: 4px; align-items: center; background: rgb(102 126 234 / 0.12); border-radius: 999px; padding: 2px 4px 2px 10px; }
+    .chip button { border: none; background: none; cursor: pointer; font-size: 16px; padding: 0 6px; }
+    .badge { font-size: 12px; background: #e8f5e9; color: #1b5e20; border-radius: 999px; padding: 2px 8px; }
+    .check { display: inline-flex; gap: 4px; align-items: center; }
+    input, select, button { font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgb(0 0 0 / 0.15); background: white; }
+    button { cursor: pointer; font-weight: 600; }
+    button.danger { color: #b42318; }
+    .narrow { width: 90px; }
+    .error { color: white; background: #b42318; border-radius: 12px; padding: 10px 14px; }
+    .shown { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+    .shown code { font-size: 15px; background: white; padding: 8px 12px; border-radius: 8px; user-select: all; word-break: break-all; }
+    .hint { font-size: 13px; color: #515154; }
+    @media (max-width: 768px) { .label { width: 100%; } }
+  </style>
+</DashboardLayout>

@@ -1,71 +1,18 @@
 import { describe, expect, it } from "vitest";
 import app from "../src/index";
-import { hashPassword } from "../src/password";
 import {
   createDemoSite,
   createOtherSite,
+  createUser,
   DEMO_SITE_ID,
   demoEnv,
+  get,
   getTestDb,
+  login,
+  ORIGIN,
+  PASSWORD,
+  session,
 } from "./setup";
-
-const ORIGIN = "http://localhost";
-const PASSWORD = "correct horse battery staple";
-
-async function createUser(
-  email: string,
-  role: "admin" | "viewer",
-  siteIds: string[] = [],
-) {
-  const id = crypto.randomUUID();
-  const db = getTestDb();
-  await db
-    .prepare(
-      "INSERT INTO users (id, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
-    )
-    .bind(
-      id,
-      email,
-      await hashPassword(PASSWORD),
-      role,
-      new Date().toISOString(),
-    )
-    .run();
-  for (const siteId of siteIds) {
-    await db
-      .prepare("INSERT INTO user_sites (user_id, site_id) VALUES (?, ?)")
-      .bind(id, siteId)
-      .run();
-  }
-}
-
-function login(email: string, password = PASSWORD, origin = ORIGIN) {
-  return app.fetch(
-    new Request(`${ORIGIN}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: origin },
-      body: JSON.stringify({ email, password }),
-    }),
-    demoEnv(),
-  );
-}
-
-/** Signs in and returns the cookie header for further requests. */
-async function session(email: string): Promise<string> {
-  const res = await login(email);
-  expect(res.status).toBe(200);
-  const cookie = res.headers.get("set-cookie") ?? "";
-  return cookie.split(";")[0];
-}
-
-function get(path: string, cookie?: string) {
-  return app.fetch(
-    new Request(`${ORIGIN}${path}`, {
-      headers: cookie ? { Cookie: cookie } : {},
-    }),
-    demoEnv(),
-  );
-}
 
 describe("Accounts", () => {
   it("refuses a wrong password and an unknown email alike", async () => {

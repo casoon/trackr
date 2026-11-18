@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { loadUser } from "./auth";
 import { type AppEnv, openStore } from "./db";
+import admin from "./routes/admin";
 import auth from "./routes/auth";
 import behavior from "./routes/behavior";
 import collect from "./routes/collect";
@@ -51,6 +52,7 @@ app.use(
 // The signed-in user (login cookie) for the account and read routes; the dashboard
 // calls them from its own origin, so they have no CORS.
 for (const path of [
+  "/admin/*",
   "/auth/*",
   "/sites",
   "/stats/*",
@@ -74,6 +76,7 @@ app.get("/l/:code", handleLinkRedirect);
 // Accounts and the sites the request may read
 app.route("/auth", auth);
 app.route("/sites", sites);
+app.route("/admin", admin);
 
 // Analytics of the public demo site or of a site of the signed-in user
 app.route("/ecommerce", ecommerce);

@@ -369,6 +369,9 @@ const { title, bare = false } = Astro.props;
                   </select>
                 </label>
               </template>
+              <template x-if="user?.role === 'admin'">
+                <a href="/admin/" class="header-link">Admin</a>
+              </template>
               <template x-if="user">
                 <span class="header-user" x-text="user.email"></span>
               </template>
