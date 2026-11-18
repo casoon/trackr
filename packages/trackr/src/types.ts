@@ -53,6 +53,11 @@ export interface SiteInfo {
   id: string;
   /** Host names (`example.com`); subdomains and `www.` are allowed as well. */
   domains: string[];
+  /**
+   * SHA-256 (hex, see `hashSecret()`) of the secrets that may forward events of this site
+   * from a server with the visitor's data (`createForwarder()`). Several allow rotation.
+   */
+  forwardSecrets?: string[];
 }
 
 export interface HandlerConfig {
@@ -67,6 +72,9 @@ export interface HandlerConfig {
   /**
    * Multi-site: looks up the `siteId` sent by the client. Unknown sites, and requests
    * whose `Origin` (or `Referer`) is not one of the site's domains, are refused with 403.
+   * Requests with `Authorization: Bearer <secret>` are forwarded by a server
+   * (`createForwarder()`): the secret must match one of the site's `forwardSecrets`; then
+   * the origin is not checked and IP, User-Agent and country come from the body's `client`.
    * Without it, `siteId` from the client is ignored.
    */
   resolveSite?: (siteId: string) => Promise<SiteInfo | null>;

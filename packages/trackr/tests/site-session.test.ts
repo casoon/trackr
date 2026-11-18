@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  createForwarder,
   createHandler,
+  createSecret,
   getClientIp,
   getCountry,
+  hashSecret,
   hostAllowed,
   memorySalt,
   validateEvent,
@@ -280,5 +283,150 @@ describe("validation", () => {
       details: [{ field: "type" }],
     });
     expect(saved).toHaveLength(0);
+  });
+});
+
+describe("forwarding", () => {
+  const SECRET = createSecret();
+  const OLD = createSecret();
+
+  async function forwardingSetup() {
+    const sites: Record<string, SiteInfo> = {
+      "site-a": {
+        id: "site-a",
+        domains: ["example.com"],
+        forwardSecrets: [await hashSecret(OLD), await hashSecret(SECRET)],
+      },
+    };
+    return setup({
+      resolveSite: async (id) => sites[id] ?? null,
+      salt: async () => "fixed",
+    });
+  }
+
+  const forwarded = (
+    body: unknown,
+    secret = SECRET,
+    headers: Record<string, string> = {},
+  ) =>
+    post(body, {
+      authorization: `Bearer ${secret}`,
+      "user-agent": "trackr-forwarder",
+      "cf-connecting-ip": "192.0.2.1",
+      "cf-ipcountry": "US",
+      ...headers,
+    });
+
+  it("takes IP, User-Agent and country from client with a valid secret", async () => {
+    const { saved, handler } = await forwardingSetup();
+    const client = { ip: "203.0.113.7", ua: UA, country: "de" };
+    const res = await handler(
+      forwarded(pageview({ siteId: "site-a", client })),
+    );
+    expect(res.status).toBe(200);
+    // Same visitor, sent directly from the browser
+    await handler(
+      post(pageview({ siteId: "site-a" }), {
+        origin: "https://example.com",
+        "cf-connecting-ip": "203.0.113.7",
+      }),
+    );
+    expect(saved[0]).toMatchObject({
+      siteId: "site-a",
+      country: "DE",
+      browser: "Chrome",
+      os: "Windows",
+    });
+    expect(saved[0].sessionId).toBe(saved[1].sessionId);
+    expect(saved[0]).not.toHaveProperty("client");
+  });
+
+  it("accepts every secret of the site (rotation)", async () => {
+    const { handler } = await forwardingSetup();
+    const res = await handler(
+      forwarded(pageview({ siteId: "site-a", client: { ua: UA } }), OLD),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses a wrong secret, a malformed header and unknown sites", async () => {
+    const { saved, handler } = await forwardingSetup();
+    const body = pageview({ siteId: "site-a", client: { ip: "203.0.113.7" } });
+    expect((await handler(forwarded(body, createSecret()))).status).toBe(403);
+    expect((await handler(post(body, { authorization: SECRET }))).status).toBe(
+      403,
+    );
+    expect(
+      (await handler(forwarded(pageview({ siteId: "nope" })))).status,
+    ).toBe(403);
+    expect(saved).toHaveLength(0);
+  });
+
+  it("ignores client without a secret", async () => {
+    const { saved, handler } = await forwardingSetup();
+    await handler(
+      post(
+        pageview({
+          siteId: "site-a",
+          client: { ip: "203.0.113.99", country: "FR" },
+        }),
+        { origin: "https://example.com", "cf-connecting-ip": "203.0.113.7" },
+      ),
+    );
+    await handler(
+      post(pageview({ siteId: "site-a" }), {
+        origin: "https://example.com",
+        "cf-connecting-ip": "203.0.113.7",
+      }),
+    );
+    expect(saved[0].country).toBeUndefined();
+    expect(saved[0].sessionId).toBe(saved[1].sessionId);
+  });
+
+  it("refuses client fields it does not know", () => {
+    expect(
+      validateEvent({
+        type: "pageview",
+        url: "/",
+        ts: Date.now(),
+        client: { mail: "x" },
+      }).map((e) => e.field),
+    ).toEqual(["client.mail"]);
+  });
+
+  it("createForwarder passes the browser's event with the visitor's data", async () => {
+    const { saved, handler } = await forwardingSetup();
+    const forward = createForwarder({
+      endpoint: "https://portal.example.net/collect",
+      secret: SECRET,
+      siteId: "site-a",
+      fetch: async (url, init) => handler(new Request(url, init)),
+    });
+    const browser = (headers: Record<string, string> = {}) =>
+      new Request("https://www.example.com/api/track", {
+        method: "POST",
+        headers: {
+          origin: "https://www.example.com",
+          "user-agent": UA,
+          "cf-connecting-ip": "203.0.113.7",
+          "cf-ipcountry": "AT",
+          ...headers,
+        },
+        body: JSON.stringify(pageview({ siteId: "other" })),
+      });
+
+    const res = await forward(browser());
+    expect(res.status).toBe(200);
+    expect(saved[0]).toMatchObject({
+      siteId: "site-a",
+      country: "AT",
+      browser: "Chrome",
+    });
+    expect(saved[0].sessionId).toMatch(/^[0-9a-f]{16}$/);
+
+    expect(
+      (await forward(browser({ origin: "https://evil.test" }))).status,
+    ).toBe(403);
+    expect(saved).toHaveLength(1);
   });
 });

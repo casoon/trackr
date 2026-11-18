@@ -1,6 +1,13 @@
-import type { HandlerConfig, TrackrEvent } from "../types.js";
-import { isBot } from "./bot.js";
-import { enrich, resolveSite } from "./context.js";
+import type { HandlerConfig, SiteInfo, TrackrEvent } from "../types.js";
+import { isBot, isBotUserAgent } from "./bot.js";
+import {
+  type ClientInfo,
+  clientFromBody,
+  clientFromRequest,
+  enrich,
+  resolveSite,
+} from "./context.js";
+import { secretMatches } from "./forward.js";
 import { applyPrivacy, resolvePrivacyConfig } from "./privacy.js";
 import { validateEvent } from "./validate.js";
 
@@ -13,6 +20,7 @@ interface RawEvent {
   referrer?: string;
   utm?: Record<string, string>;
   props?: Record<string, string | number | boolean>;
+  client?: { ip?: string; ua?: string; country?: string };
 }
 
 const json = (body: unknown, status: number) =>
@@ -27,10 +35,6 @@ export function createHandler(
   return async (request: Request): Promise<Response> => {
     if (request.method !== "POST") {
       return new Response("Method not allowed", { status: 405 });
-    }
-
-    if (config.botFilter && isBot(request)) {
-      return new Response("OK");
     }
 
     let body: unknown;
@@ -55,9 +59,28 @@ export function createHandler(
     const raw = body as RawEvent;
 
     try {
-      const site = await resolveSite(config, raw.siteId, request, true);
-      if (site === null) {
-        return json({ error: "Unknown site or origin not allowed" }, 403);
+      // Forwarded by a server: the secret replaces the origin check and vouches for `client`
+      const authorization = request.headers.get("authorization");
+      let site: SiteInfo | null | undefined;
+      let client: ClientInfo;
+      if (authorization !== null) {
+        site = await forwardedSite(config, raw.siteId, authorization);
+        if (!site) {
+          return json({ error: "Unknown site or invalid secret" }, 403);
+        }
+        client = clientFromBody(raw.client);
+        if (config.botFilter && isBotUserAgent(client.ua)) {
+          return new Response("OK");
+        }
+      } else {
+        if (config.botFilter && isBot(request)) {
+          return new Response("OK");
+        }
+        site = await resolveSite(config, raw.siteId, request, true);
+        if (site === null) {
+          return json({ error: "Unknown site or origin not allowed" }, 403);
+        }
+        client = clientFromRequest(request, config);
       }
 
       const privacy = resolvePrivacyConfig(config.privacy);
@@ -74,12 +97,7 @@ export function createHandler(
         },
         privacy,
       );
-      event = await enrich(
-        event,
-        request,
-        config,
-        Boolean(privacy.anonymizeIp),
-      );
+      event = await enrich(event, client, config, Boolean(privacy.anonymizeIp));
 
       await config.storage.save(event);
       return new Response("OK");
@@ -89,8 +107,33 @@ export function createHandler(
   };
 }
 
-export { isBot } from "./bot.js";
-export { getClientIp, getCountry, hostAllowed } from "./context.js";
+async function forwardedSite(
+  config: HandlerConfig,
+  siteId: string | undefined,
+  authorization: string,
+): Promise<SiteInfo | null> {
+  const secret = /^Bearer\s+(\S+)$/i.exec(authorization)?.[1];
+  if (!secret || !siteId || !config.resolveSite) return null;
+  const site = await config.resolveSite(siteId);
+  if (!site || !(await secretMatches(secret, site.forwardSecrets ?? []))) {
+    return null;
+  }
+  return site;
+}
+
+export { isBot, isBotUserAgent } from "./bot.js";
+export {
+  type ClientInfo,
+  getClientIp,
+  getCountry,
+  hostAllowed,
+} from "./context.js";
+export {
+  createForwarder,
+  createSecret,
+  type ForwarderConfig,
+  hashSecret,
+} from "./forward.js";
 export {
   anonymizeIp,
   applyPrivacy,

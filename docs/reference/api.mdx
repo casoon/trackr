@@ -58,9 +58,15 @@ interface HandlerConfig {
   privacy?: PrivacyConfig;
   botFilter?: boolean;
   salt?: (siteId: string, day: string) => Promise<string>;
-  resolveSite?: (siteId: string) => Promise<{ id: string; domains: string[] } | null>;
+  resolveSite?: (siteId: string) => Promise<SiteInfo | null>;
   clientIp?: (request: Request) => string | null;
   countryHeader?: string | false;   // default "cf-ipcountry"
+}
+
+interface SiteInfo {
+  id: string;
+  domains: string[];          // allowed Origin hosts, subdomains included
+  forwardSecrets?: string[];  // SHA-256 hex of forwarding secrets
 }
 
 interface PrivacyConfig {
@@ -73,7 +79,7 @@ interface PrivacyConfig {
     { name: 'privacy', type: 'PrivacyConfig', desc: 'Merged with the defaults; see the Privacy guide.' },
     { name: 'botFilter', type: 'boolean', desc: 'Drop requests that look like bots. Off unless set.' },
     { name: 'salt', type: 'function', desc: 'Secret salt per site and UTC day for the session ID (memorySalt() or the database). Without it, no session ID.' },
-    { name: 'resolveSite', type: 'function', desc: 'Multi-site: looks up siteId; unknown sites and foreign Origin/Referer get 403.' },
+    { name: 'resolveSite', type: 'function', desc: 'Multi-site: looks up siteId; unknown sites and foreign Origin/Referer get 403. Requests with Authorization need a matching forwardSecrets entry.' },
     { name: 'clientIp', type: 'function', desc: 'Visitor IP for the hash. Default: CF-Connecting-IP, X-Real-IP, X-Forwarded-For.' },
     { name: 'countryHeader', type: 'string | false', desc: 'Header with the ISO country code.' },
   ]}
@@ -95,11 +101,34 @@ function createPixelHandler(config: HandlerConfig): (request: Request) => Promis
   See [Tracking pixel](../../guides/pixel/).
 </ApiEntry>
 
+<ApiEntry
+  kind="function"
+  name="createForwarder"
+  since="unreleased"
+  lang="ts"
+  signature={`import { createForwarder } from "@casoon/trackr/server";
+
+function createForwarder(config: ForwarderConfig): (request: Request) => Promise<Response>;
+
+interface ForwarderConfig {
+  endpoint: string;    // collect endpoint of the portal
+  secret: string;      // forwarding secret of the site
+  siteId?: string;     // replaces the one in the body
+  clientIp?: (request: Request) => string | null;
+  countryHeader?: string | false;
+  fetch?: typeof fetch;
+}`}
+>
+  Passes the browser's event on with the visitor's IP, User-Agent and country and the
+  site's secret. See [Forwarding](../../guides/forwarding/).
+</ApiEntry>
+
 `@casoon/trackr/server` also exports the building blocks the handler uses: `isBot(request)`,
 `anonymizeIp(ip)`, `stripPii(url)`, `sanitizeProps(props)`, `applyPrivacy(event, config)`,
 `resolvePrivacyConfig(config)`, `validateEvent(body, options)`,
 `createSessionId({ ip, ua, salt, siteId, anonymizeIp })`, `memorySalt()`, `randomSalt()`,
-`getClientIp(request)`, `getCountry(request, header)`, `hostAllowed(host, domains)` and
+`getClientIp(request)`, `getCountry(request, header)`, `hostAllowed(host, domains)`,
+`isBotUserAgent(ua)`, `createSecret()`, `hashSecret(secret)` and
 `detectDevice`, `detectBrowser`, `detectOs`.
 
 ## Storage

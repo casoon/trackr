@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test:watch": "vitest",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "site-secret": "node scripts/site-secret.mjs"
   },
   "dependencies": {
     "@casoon/trackr": "workspace:*",
@@ -29,5 +30,8 @@
     "typescript": "^6.0.3",
     "vitest": "^5.1.0",
     "wrangler": "^4.164.0"
+  },
+  "scripts-info": {
+    "site-secret": "Erzeugt ein Weiterleitungs-Secret für eine Site und das SQL mit seinem Hash"
   }
 }

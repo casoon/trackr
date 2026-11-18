@@ -18,7 +18,11 @@ function post(
   return app.fetch(
     new Request(`http://localhost${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://trackr.casoon.de",
+        ...headers,
+      },
       body: JSON.stringify(body),
     }),
     demoEnv(),
@@ -98,7 +102,7 @@ describe("Analytics reads on D1", () => {
       { date: "2026-10-02", visitors: 1, pageviews: 1 },
     ]);
     expect(body.top_pages[0]).toEqual({
-      url: "https://trackr.casoon.de/",
+      url: "/",
       visitors: 2,
       pageviews: 2,
       avg_duration: 30,
@@ -153,23 +157,18 @@ describe("Analytics reads on D1", () => {
         .bind(DEMO_SITE_ID, url, JSON.stringify(props), ts, createdAt);
     await db.batch([
       insert(
-        "https://trackr.casoon.de/",
+        "/",
         T0,
         { scroll_depth: 80, engagement_time: 40 },
         "2026-10-01T12:00:00.000Z",
       ),
       insert(
-        "https://trackr.casoon.de/docs",
+        "/docs",
         T0,
         { scroll_depth: 50, engagement_time: 20 },
         "2026-10-01T12:00:05.000Z",
       ),
-      insert(
-        "https://trackr.casoon.de/",
-        T0 + 1,
-        {},
-        "2026-10-01T12:01:00.000Z",
-      ),
+      insert("/", T0 + 1, {}, "2026-10-01T12:01:00.000Z"),
     ]);
 
     const res = await get(`/behavior/${DEMO_SITE_ID}${range}`);
@@ -177,17 +176,17 @@ describe("Analytics reads on D1", () => {
     const body = await res.json();
 
     expect(body.entry_pages).toEqual([
-      { url: "https://trackr.casoon.de/", entries: 2, entry_rate: 100 },
+      { url: "/", entries: 2, entry_rate: 100 },
     ]);
     expect(body.exit_pages).toContainEqual({
-      url: "https://trackr.casoon.de/docs",
+      url: "/docs",
       exits: 1,
       exit_rate: 50,
     });
     expect(body.page_flow).toEqual([
       {
-        from: "https://trackr.casoon.de/",
-        to: "https://trackr.casoon.de/docs",
+        from: "/",
+        to: "/docs",
         count: 1,
       },
     ]);
@@ -332,7 +331,7 @@ describe("Analytics reads on D1", () => {
       )
       .first<{ url: string; pixel: number }>();
     expect(row).toEqual({
-      url: "https://trackr.casoon.de/newsletter",
+      url: "/newsletter",
       pixel: 1,
     });
   });

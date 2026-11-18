@@ -14,6 +14,7 @@ export interface RawIngestBody {
   utm?: unknown;
   props?: unknown;
   ts?: unknown;
+  client?: unknown;
 }
 
 export interface ValidateOptions {
@@ -31,6 +32,7 @@ const MAX_PROP_KEYS = 50;
 const MAX_STRING_LENGTH = 512;
 const MAX_URL_LENGTH = 2048;
 const MAX_NAME_LENGTH = 255;
+const CLIENT_LIMITS: Record<string, number> = { ip: 64, ua: 1024, country: 8 };
 
 export function validateEvent(
   body: unknown,
@@ -89,6 +91,28 @@ export function validateEvent(
         field: "name",
         message: `String, max ${MAX_NAME_LENGTH} chars`,
       });
+    }
+  }
+
+  if (b.client !== undefined) {
+    if (
+      typeof b.client !== "object" ||
+      b.client === null ||
+      Array.isArray(b.client)
+    ) {
+      errors.push({ field: "client", message: "Must be an object" });
+    } else {
+      for (const [k, v] of Object.entries(b.client)) {
+        const max = CLIENT_LIMITS[k];
+        if (max === undefined) {
+          errors.push({ field: `client.${k}`, message: "Unknown field" });
+        } else if (typeof v !== "string" || v.length > max) {
+          errors.push({
+            field: `client.${k}`,
+            message: `String, max ${max} chars`,
+          });
+        }
+      }
     }
   }
 

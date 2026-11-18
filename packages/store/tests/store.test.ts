@@ -195,7 +195,7 @@ async function postgresSetup(url: string): Promise<Setup> {
       pool: new pg.Pool({ connectionString: url, max: 4 }),
     }),
   });
-  await sql`DROP TABLE IF EXISTS ecommerce_events, links, events, daily_stats, site_domains, sites, salts, trackr_migrations`.execute(
+  await sql`DROP TABLE IF EXISTS ecommerce_events, links, events, daily_stats, site_secrets, site_domains, sites, salts, trackr_migrations`.execute(
     db,
   );
   await migrate(db, "postgres");
@@ -251,6 +251,7 @@ describe.each(setups)("store on %s", (flavor, create) => {
       domain: "example.com",
       domains: ["example.com", "example.org"],
       retention_days: 60,
+      secret_hashes: [],
       created_at: 24,
     });
     expect(r.missingSite).toBeNull();

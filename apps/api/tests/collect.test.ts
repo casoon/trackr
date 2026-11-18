@@ -1,6 +1,10 @@
+import { createSecret, hashSecret } from "@casoon/trackr/server";
 import { describe, expect, it } from "vitest";
 import app from "../src/index";
 import { createDemoSite, createOtherSite, demoEnv, getTestDb } from "./setup";
+
+// Browsers send the page's origin with every POST; the handler checks it against the site.
+const ORIGIN = { Origin: "https://trackr.casoon.de" };
 
 function collect(
   body: unknown,
@@ -10,7 +14,7 @@ function collect(
   return app.fetch(
     new Request("http://localhost/collect", {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
+      headers: { "Content-Type": "application/json", ...ORIGIN, ...headers },
       body: JSON.stringify(body),
     }),
     env,
@@ -34,7 +38,7 @@ describe("POST /collect", () => {
     });
     expect(res.status).toBe(400);
     const body = await res.json();
-    expect(body.error).toBe("Validation failed");
+    expect(body.error).toBe("Invalid event");
   });
 
   it("returns 403 for a site other than the demo site", async () => {
@@ -67,26 +71,41 @@ describe("POST /collect", () => {
     expect(res.status).toBe(403);
   });
 
-  it("returns 403 when domain does not match the demo site", async () => {
+  it("returns 403 when the origin is not a domain of the site", async () => {
     const site = await createDemoSite();
-    const res = await collect({
+    const event = {
       siteId: site.id,
       type: "pageview",
-      url: "https://evil.com/page",
+      url: "https://trackr.casoon.de/page",
       ts: Date.now(),
-    });
+    };
+    expect((await collect(event, { Origin: "https://evil.com" })).status).toBe(
+      403,
+    );
+    // A server without Origin and without a forwarding secret
+    const res = await app.fetch(
+      new Request("http://localhost/collect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(event),
+      }),
+      demoEnv(),
+    );
     expect(res.status).toBe(403);
   });
 
   it("accepts further domains of the site", async () => {
     const site = await createDemoSite();
     const send = () =>
-      collect({
-        siteId: site.id,
-        type: "pageview",
-        url: "https://www.casoon.dev/page",
-        ts: Date.now(),
-      });
+      collect(
+        {
+          siteId: site.id,
+          type: "pageview",
+          url: "https://www.casoon.dev/page",
+          ts: Date.now(),
+        },
+        { Origin: "https://www.casoon.dev" },
+      );
     expect((await send()).status).toBe(403);
     await getTestDb()
       .prepare("INSERT INTO site_domains (site_id, domain) VALUES (?, ?)")
@@ -107,8 +126,6 @@ describe("POST /collect", () => {
       { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120" },
     );
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.ok).toBe(true);
 
     const event = await getStoredEvent(site.id);
     expect(event).not.toBeNull();
@@ -172,5 +189,58 @@ describe("POST /collect", () => {
       ts: Date.now() - 2 * 24 * 60 * 60 * 1000,
     });
     expect(res.status).toBe(400);
+  });
+
+  it("takes the visitor's data from a server with the site's forwarding secret", async () => {
+    const site = await createDemoSite();
+    const secret = createSecret();
+    await getTestDb()
+      .prepare(
+        "INSERT INTO site_secrets (site_id, secret_hash, created_at) VALUES (?, ?, ?)",
+      )
+      .bind(site.id, await hashSecret(secret), new Date().toISOString())
+      .run();
+    const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120";
+    const event = {
+      siteId: site.id,
+      type: "pageview",
+      url: "https://trackr.casoon.de/",
+      ts: Date.now(),
+    };
+    const forward = (auth: string) =>
+      app.fetch(
+        new Request("http://localhost/collect", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: auth,
+            "CF-Connecting-IP": "192.0.2.1",
+            "CF-IPCountry": "US",
+          },
+          body: JSON.stringify({
+            ...event,
+            client: { ip: "203.0.113.7", ua, country: "DE" },
+          }),
+        }),
+        demoEnv(),
+      );
+
+    expect((await forward(`Bearer ${createSecret()}`)).status).toBe(403);
+    expect((await forward(`Bearer ${secret}`)).status).toBe(200);
+    // The same visitor directly from the browser
+    await collect(event, {
+      "User-Agent": ua,
+      "CF-Connecting-IP": "203.0.113.7",
+    });
+
+    const { results } = await getTestDb()
+      .prepare("SELECT session_id, props FROM events ORDER BY id")
+      .all<{ session_id: string; props: string }>();
+    expect(results).toHaveLength(2);
+    expect(results[0].session_id).toBe(results[1].session_id);
+    expect(JSON.parse(results[0].props)).toMatchObject({
+      country: "DE",
+      device: { browser: "Chrome", os: "Windows" },
+    });
   });
 });

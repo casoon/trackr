@@ -33,6 +33,7 @@ async function cleanDb() {
     db.prepare("DELETE FROM salts"),
     db.prepare("DELETE FROM site_domains"),
     db.prepare("DELETE FROM daily_stats"),
+    db.prepare("DELETE FROM site_secrets"),
     db.prepare("DELETE FROM sites WHERE id != ?").bind(DEMO_SITE_ID),
   ]);
 }

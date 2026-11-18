@@ -12,6 +12,15 @@ export interface Database {
   salts: SaltsTable;
   site_domains: SiteDomainsTable;
   daily_stats: DailyStatsTable;
+  site_secrets: SiteSecretsTable;
+}
+
+/** Hashes of the forwarding secrets of a site. */
+export interface SiteSecretsTable {
+  site_id: string;
+  /** SHA-256 hex of the secret */
+  secret_hash: string;
+  created_at: string;
 }
 
 /** Daily totals per site, day, dimension and value (migrations/…/0004_daily_stats.sql). */

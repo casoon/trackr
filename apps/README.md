@@ -100,6 +100,12 @@ A site row has a primary `domain`; further domains it may send from go into
 `site_domains` (`site_id`, `domain`). Subdomains of any of them are accepted.
 `retention_days` (default 60) is how long raw events are kept.
 
+A server on the site's domain can forward events with the visitor's IP, User-Agent and
+country ([Forwarding](https://casoon.github.io/trackr/docs/guides/forwarding/)). It needs a
+secret whose SHA-256 is in `site_secrets`; `pnpm --filter @trackr/api site-secret <siteId>`
+prints a new secret and the `INSERT` for its hash. Rows can be added before old ones are
+deleted, for rotation.
+
 ## Daily totals and retention
 
 Raw events are kept for `retention_days`; after that only daily totals remain, in
@@ -173,8 +179,10 @@ an ISO 8601 UTC string, `props` a JSON object stored as TEXT and read with
 
 ## Integration
 
-`POST /collect` expects `{ siteId, type, url, referrer?, utm?, props?, ts }` with `url`
-as an absolute URL on the site's domain.
+`POST /collect` runs the library's `createHandler` and expects
+`{ siteId, type, url, referrer?, utm?, props?, ts }`. From a browser, `Origin` must be a domain
+of the site; a forwarding server sends `Authorization: Bearer <secret>` and
+`client: { ip, ua, country }` instead. Pageviews are stored with path and query only.
 
 ## Related Projects
 

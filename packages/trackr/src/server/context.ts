@@ -18,10 +18,46 @@ export function getCountry(
   header: string | false = "cf-ipcountry",
 ): string | undefined {
   if (!header) return undefined;
-  const value = request.headers.get(header)?.trim().toUpperCase();
-  if (!value || !/^[A-Z]{2}$/.test(value) || value === "XX" || value === "T1")
+  return normalizeCountry(request.headers.get(header));
+}
+
+function normalizeCountry(
+  value: string | null | undefined,
+): string | undefined {
+  const code = value?.trim().toUpperCase();
+  if (!code || !/^[A-Z]{2}$/.test(code) || code === "XX" || code === "T1")
     return undefined;
-  return value;
+  return code;
+}
+
+/** What the server knows about the visitor; the IP is only hashed, never stored. */
+export interface ClientInfo {
+  ip: string | null;
+  ua: string;
+  country?: string;
+}
+
+/** Visitor data from the request headers (direct requests from the browser). */
+export function clientFromRequest(
+  request: Request,
+  config: Pick<HandlerConfig, "clientIp" | "countryHeader">,
+): ClientInfo {
+  return {
+    ip: (config.clientIp ?? getClientIp)(request),
+    ua: request.headers.get("user-agent") || "",
+    country: getCountry(request, config.countryHeader),
+  };
+}
+
+/** Visitor data a forwarding server sent in the body's `client`. */
+export function clientFromBody(
+  client: { ip?: string; ua?: string; country?: string } = {},
+): ClientInfo {
+  return {
+    ip: client.ip || null,
+    ua: client.ua || "",
+    country: normalizeCountry(client.country),
+  };
 }
 
 /** Whether `host` is one of `domains` or a subdomain of one; a leading `www.` is ignored. */
@@ -69,26 +105,24 @@ export async function resolveSite(
 /** Adds what the server knows: session ID (with a salt), device, browser, OS, country. */
 export async function enrich(
   event: TrackrEvent,
-  request: Request,
+  client: ClientInfo,
   config: HandlerConfig,
   anonymizeIp: boolean,
 ): Promise<TrackrEvent> {
-  const ua = request.headers.get("user-agent") || "";
+  const { ua } = client;
   const result: TrackrEvent = {
     ...event,
     device: detectDevice(ua),
     browser: detectBrowser(ua),
     os: detectOs(ua),
   };
-  const country = getCountry(request, config.countryHeader);
-  if (country) result.country = country;
+  if (client.country) result.country = client.country;
 
   if (config.salt) {
-    const ip = (config.clientIp ?? getClientIp)(request) ?? "";
     const day = new Date().toISOString().slice(0, 10);
     const salt = await config.salt(event.siteId ?? "", day);
     result.sessionId = await createSessionId({
-      ip,
+      ip: client.ip ?? "",
       ua,
       salt,
       siteId: event.siteId,

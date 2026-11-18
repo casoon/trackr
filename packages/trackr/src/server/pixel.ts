@@ -1,6 +1,6 @@
 import type { HandlerConfig, TrackrEvent } from "../types.js";
 import { isBot } from "./bot.js";
-import { enrich, resolveSite } from "./context.js";
+import { clientFromRequest, enrich, resolveSite } from "./context.js";
 import { applyPrivacy, resolvePrivacyConfig } from "./privacy.js";
 
 /**
@@ -78,6 +78,7 @@ export function createPixelHandler(
           type: "pageview",
           url: trackedUrl,
           referrer: reqUrl.searchParams.get("ref")?.slice(0, 2048) ?? undefined,
+          props: { pixel: true },
           ts: Date.now(),
           ...(site && { siteId: site.id }),
         },
@@ -85,7 +86,7 @@ export function createPixelHandler(
       );
       event = await enrich(
         event,
-        request,
+        clientFromRequest(request, config),
         config,
         Boolean(privacy.anonymizeIp),
       );

@@ -26,6 +26,8 @@ export interface Site {
   /** `domain` followed by the further domains in `site_domains` */
   domains: string[];
   retention_days: number;
+  /** SHA-256 hex of the forwarding secrets */
+  secret_hashes: string[];
   created_at: string;
 }
 
@@ -116,16 +118,25 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
         .where("id", "=", siteId)
         .executeTakeFirst();
       if (!site) return null;
-      const more = await db
-        .selectFrom("site_domains")
-        .select("domain")
-        .where("site_id", "=", siteId)
-        .orderBy("domain")
-        .execute();
+      const [more, secrets] = await Promise.all([
+        db
+          .selectFrom("site_domains")
+          .select("domain")
+          .where("site_id", "=", siteId)
+          .orderBy("domain")
+          .execute(),
+        db
+          .selectFrom("site_secrets")
+          .select("secret_hash")
+          .where("site_id", "=", siteId)
+          .orderBy("secret_hash")
+          .execute(),
+      ]);
       return {
         ...site,
         retention_days: Number(site.retention_days),
         domains: [site.domain, ...more.map((r) => r.domain)],
+        secret_hashes: secrets.map((r) => r.secret_hash),
       };
     },
 
