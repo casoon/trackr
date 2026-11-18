@@ -6,18 +6,34 @@ LGPL-3.0-or-later.
 
 ## What it is
 
-A public, read-only live demo of trackr: the dashboard at
-https://trackr-dashboard.casoon.dev shows the visits that trackr records on the
-trackr homepage itself (https://trackr.casoon.de). It has no sign-in, no site
-management and no write endpoints; the browser holds no keys.
+The trackr portal: it records the visits of every site in its database and shows them
+to signed-in users. Admins see every site, viewers the sites assigned to them. One
+site can be public (`DEMO_SITE_ID`): https://trackr-dashboard.casoon.dev shows the
+visits of the trackr homepage (https://trackr.casoon.de) without signing in.
 
 The API is mounted into the dashboard's worker: one origin, the API under `/api/*`
 (and link redirects under `/l/*`), the pages everywhere else, and the API's nightly
 cron as the worker's `scheduled` handler (`apps/dashboard/src/worker.ts`).
 
 The demo site id lives in `apps/dashboard/wrangler.toml` (`DEMO_SITE_ID`),
-`apps/dashboard/src/demo.ts` and `apps/api/seeds/demo_site.sql`. Ingest and read
-endpoints reject every other site id; without `DEMO_SITE_ID` they reject all.
+`apps/dashboard/src/demo.ts` and `apps/api/seeds/demo_site.sql`. Without
+`DEMO_SITE_ID` no site is public.
+
+## Accounts
+
+Users sign in with email and password; the session is an HttpOnly cookie whose token
+the database keeps only as a SHA-256 hash (`sessions`, 30 days). Passwords are stored
+as PBKDF2-SHA-256 hashes (`users`). An admin sees every site; a viewer sees the sites
+in `user_sites`.
+
+The first admin, and a password reset, come from the command line: it prints a new
+password and the SQL that stores its hash (an existing email keeps role and sites).
+
+```bash
+pnpm --filter @trackr/api user you@example.com            # admin
+pnpm --filter @trackr/api user customer@example.com viewer
+cd apps/dashboard && pnpm wrangler d1 execute DB --remote --command "<printed SQL>"
+```
 
 ## Dashboard
 
@@ -143,10 +159,16 @@ cd apps/dashboard && pnpm run deploy    # worker trackr-dashboard: pages, /api, 
 
 ## API Endpoints
 
-Paths are relative to `/api` (`/l/:code` also answers without it). All `:siteId` / `siteId` values must be the demo site id; anything else answers 404 (read) or 403 (ingest).
+Paths are relative to `/api` (`/l/:code` also answers without it). Ingest accepts every
+site in the database (from its domains, or forwarded with its secret); read routes answer
+`404` for sites the request may not read.
 
 | Method | Path | Description |
 |--------|------|-------------|
+| `POST` | `/auth/login` | Sign in with `{ email, password }`; sets the session cookie |
+| `POST` | `/auth/logout` | End the session |
+| `GET` | `/auth/me` | The signed-in account, or 401 |
+| `GET` | `/sites` | Sites the request may read (the demo site is marked `demo`) |
 | `POST` | `/collect` | Ingest a tracking event |
 | `GET` | `/pixel.gif?siteId=&url=` | Transparent GIF pageview |
 | `POST` | `/ecommerce/track` | Ingest an e-commerce event |
@@ -154,7 +176,7 @@ Paths are relative to `/api` (`/l/:code` also answers without it). All `:siteId`
 | `GET` | `/stats/:siteId` | Aggregated analytics |
 | `GET` | `/behavior/:siteId` | Behavior metrics |
 | `GET` | `/ecommerce/:siteId` | E-commerce metrics |
-| `GET` | `/links/:siteId` | Links of the demo site with click counts |
+| `GET` | `/links/:siteId` | Links of a site with click counts |
 
 Sites and links are managed with SQL, not over the API.
 
@@ -177,8 +199,8 @@ Sites and links are managed with SQL, not over the API.
 
 ## Database Schema
 
-See `packages/store/migrations/`: `sites`, `site_domains`, `events`, `salts`,
-`daily_stats`, `links`, `ecommerce_events`. `ts` is Unix milliseconds (INTEGER), `created_at`
+See `packages/store/migrations/`: `sites`, `site_domains`, `site_secrets`, `events`, `salts`,
+`daily_stats`, `links`, `ecommerce_events`, `users`, `user_sites`, `sessions`. `ts` is Unix milliseconds (INTEGER), `created_at`
 an ISO 8601 UTC string, `props` a JSON object stored as TEXT and read with
 `json_extract()`.
 

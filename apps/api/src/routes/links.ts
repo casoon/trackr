@@ -1,12 +1,12 @@
 import { type Context, Hono } from "hono";
+import { mayRead } from "../auth";
 import type { AppEnv } from "../db";
-import { isDemoSite } from "../demo";
 
 const links = new Hono<AppEnv>();
 
 /**
  * GET /links/:siteId
- * Returns all links of the demo site with click counts.
+ * Returns the links of a site the request may read, with click counts.
  *
  * GET /l/:code   (mounted at root in index.ts)
  * Redirects to the target URL and records a click event.
@@ -18,7 +18,7 @@ links.get("/:siteId", async (c) => {
   try {
     const store = c.var.store;
     const siteId = c.req.param("siteId");
-    if (!isDemoSite(c.env, siteId)) {
+    if (!mayRead(c, siteId)) {
       return c.json({ error: "Not found" }, 404);
     }
 

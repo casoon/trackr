@@ -1,6 +1,6 @@
 import { Hono } from "hono";
+import { mayRead } from "../auth";
 import type { AppEnv } from "../db";
-import { isDemoSite } from "../demo";
 
 interface EcommerceEvent {
   siteId: string;
@@ -30,10 +30,6 @@ ecommerce.post("/track", async (c) => {
       return c.json({ error: "Missing siteId" }, 400);
     }
 
-    if (!isDemoSite(c.env, siteId)) {
-      return c.json({ error: "Invalid siteId" }, 403);
-    }
-
     const site = await store.getSite(siteId);
     if (!site) {
       return c.json({ error: "Invalid siteId" }, 403);
@@ -53,7 +49,7 @@ ecommerce.get("/:siteId", async (c) => {
   try {
     const store = c.var.store;
     const siteId = c.req.param("siteId");
-    if (!isDemoSite(c.env, siteId)) {
+    if (!mayRead(c, siteId)) {
       return c.json({ error: "Not found" }, 404);
     }
     const from = Number.parseInt(c.req.query("from") || "0", 10);
@@ -66,7 +62,7 @@ ecommerce.get("/:siteId", async (c) => {
 
     return c.json(await store.ecommerce(siteId, { from, to }), {
       headers: {
-        "Cache-Control": "public, max-age=300", // 5 min cache
+        "Cache-Control": "private, max-age=300", // 5 min cache
       },
     });
   } catch (error) {

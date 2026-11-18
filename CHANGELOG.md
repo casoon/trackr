@@ -26,6 +26,8 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **API:** Runs on Postgres through a Hyperdrive binding instead of D1; `/collect` accepts events from every domain of the site.
 - **Store:** Daily totals in `daily_stats` (migration 0004): `rollup(siteId, day)` computes a day, `maintain()` rolls up yesterday and deletes raw events past each site's `retention_days` after rolling them up. On Postgres both are SQL functions (`trackr_rollup`, `trackr_maintain`) that `pg_cron` can call.
 - **API:** A nightly cron trigger runs `maintain()`; `/stats` reads days past the retention from the daily totals.
+- **API:** Accounts: `/auth/login`, `/auth/logout` and `/auth/me` with an HttpOnly session cookie; admins read every site, viewers the sites assigned to them, and everyone the public demo site. `/sites` lists the readable sites. `pnpm --filter @trackr/api user <email> [admin|viewer]` creates an account or resets its password.
+- **Store:** Accounts and sessions in `users`, `user_sites` and `sessions` (migration 0007, password and session token as hashes only); `listSites()`, `getUserByEmail()`, `createSession()`, `getSessionUser()`, `deleteSession()`.
 - **Store:** Forwarding secrets of a site in `site_secrets` (migration 0005, hashes only); `getSite()` returns `secret_hashes`. `pnpm --filter @trackr/api site-secret <siteId>` creates one.
 
 - **Store:** `packages/store` (`@casoon/trackr-store`, not yet published) reads and writes all analytics data through one interface on Postgres and on SQLite / Cloudflare D1, with migrations for both. The API uses it on D1.
@@ -36,6 +38,7 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **Server:** The client IP is read from `CF-Connecting-IP` first, then `X-Real-IP`, then `X-Forwarded-For`; `clientIp` replaces the lookup.
 - **Pixel:** The pixel handler detects device, browser and OS like `createHandler()` and marks its events with `props.pixel = true`.
 - **API:** `/collect` and `/pixel.gif` store a salted session ID and validate with `validateEvent()` from the library.
+- **API:** `/collect`, `/pixel.gif` and `/ecommerce/track` accept every site in the database, no longer only the demo site; read routes no longer send CORS headers and are cached privately.
 - **API:** The API runs inside the dashboard's worker under `/api` (link redirects stay on `/l/:code`), with the nightly cron; the separate `trackr-api` worker is gone. The dashboard reads from `/api` on its own origin.
 - **API:** `/stats` counts visitors by daily session ID, sessions by a 30-minute gap and bounces as sessions with one page; `pageviews` counts only pageviews, no longer all events.
 - **Contributors:** The repository is a pnpm workspace: the library is in `packages/trackr`, the API and dashboard from the former trackr-dashboard repository are in `apps/` under AGPL-3.0-or-later.

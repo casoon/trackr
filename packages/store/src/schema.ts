@@ -13,6 +13,37 @@ export interface Database {
   site_domains: SiteDomainsTable;
   daily_stats: DailyStatsTable;
   site_secrets: SiteSecretsTable;
+  users: UsersTable;
+  user_sites: UserSitesTable;
+  sessions: SessionsTable;
+}
+
+export type Role = "admin" | "viewer";
+
+/** Portal accounts (migrations/…/0007_users_sessions.sql). */
+export interface UsersTable {
+  id: string;
+  /** Lower case */
+  email: string;
+  /** PBKDF2 hash with its parameters, written by the API */
+  password_hash: string;
+  role: Role;
+  created_at: string;
+}
+
+/** Sites a viewer may see; admins see every site. */
+export interface UserSitesTable {
+  user_id: string;
+  site_id: string;
+}
+
+/** Login sessions: SHA-256 hex of the cookie's token. */
+export interface SessionsTable {
+  id_hash: string;
+  user_id: string;
+  /** Unix milliseconds */
+  expires_at: number;
+  created_at: string;
 }
 
 /** Hashes of the forwarding secrets of a site. */

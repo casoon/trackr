@@ -1,4 +1,4 @@
-import type { TrackrStore } from "@casoon/trackr-store";
+import type { SessionUser, TrackrStore } from "@casoon/trackr-store";
 import { d1Store } from "@casoon/trackr-store/d1";
 import { postgresStore } from "@casoon/trackr-store/postgres";
 import type { DemoEnv } from "./demo";
@@ -10,10 +10,10 @@ export type Bindings = DemoEnv & {
   HYPERDRIVE?: Hyperdrive;
 };
 
-/** Hono environment of every route: the bindings plus the request's store. */
+/** Hono environment of every route: the bindings, the request's store and the signed-in user. */
 export type AppEnv = {
   Bindings: Bindings;
-  Variables: { store: TrackrStore };
+  Variables: { store: TrackrStore; user: SessionUser | null };
 };
 
 /** The database behind the routes: Postgres through Hyperdrive if bound, otherwise D1. */

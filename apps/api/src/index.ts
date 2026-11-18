@@ -1,11 +1,14 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { loadUser } from "./auth";
 import { type AppEnv, openStore } from "./db";
+import auth from "./routes/auth";
 import behavior from "./routes/behavior";
 import collect from "./routes/collect";
 import ecommerce from "./routes/ecommerce";
 import links, { handleLinkRedirect } from "./routes/links";
 import pixel from "./routes/pixel";
+import sites from "./routes/sites";
 import stats from "./routes/stats";
 
 const app = new Hono<AppEnv>();
@@ -22,7 +25,7 @@ app.use("*", async (c, next) => {
   }
 });
 
-// Public ingest endpoints: open CORS (the handlers only accept the demo site id)
+// Public ingest endpoints: open CORS (the handlers check the site's domains or secret)
 app.use(
   "/collect/*",
   cors({
@@ -37,31 +40,42 @@ app.use(
 );
 app.use("/l/*", cors({ origin: "*", allowMethods: ["GET", "OPTIONS"] }));
 app.use(
-  "/ecommerce/*",
+  "/ecommerce/track",
   cors({
     origin: "*",
-    allowMethods: ["GET", "POST", "OPTIONS"],
+    allowMethods: ["POST", "OPTIONS"],
     allowHeaders: ["Content-Type"],
   }),
 );
 
-// Public read endpoints for the demo dashboard (demo site only, no keys)
-for (const path of ["/stats/*", "/behavior/*", "/links/*"]) {
-  app.use(path, cors({ origin: "*", allowMethods: ["GET", "OPTIONS"] }));
+// The signed-in user (login cookie) for the account and read routes; the dashboard
+// calls them from its own origin, so they have no CORS.
+for (const path of [
+  "/auth/*",
+  "/sites",
+  "/stats/*",
+  "/behavior/*",
+  "/links/*",
+]) {
+  app.use(path, loadUser);
 }
+app.on("GET", "/ecommerce/:siteId", loadUser);
 
 // Health check
 app.get("/", (c) =>
   c.json({ status: "ok", service: "trackr-api", version: "1.0.0" }),
 );
 
-// Public ingest routes (demo site only)
+// Public ingest routes
 app.route("/collect", collect);
 app.route("/pixel.gif", pixel);
 app.get("/l/:code", handleLinkRedirect);
 
-// Read-only analytics routes (demo site only). There are no admin routes:
-// sites and links are managed with SQL migrations, not over the API.
+// Accounts and the sites the request may read
+app.route("/auth", auth);
+app.route("/sites", sites);
+
+// Analytics of the public demo site or of a site of the signed-in user
 app.route("/ecommerce", ecommerce);
 app.route("/stats", stats);
 app.route("/behavior", behavior);

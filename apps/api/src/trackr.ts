@@ -1,7 +1,5 @@
 import type { HandlerConfig, StorageAdapter } from "@casoon/trackr";
 import type { TrackrStore } from "@casoon/trackr-store";
-import type { Bindings } from "./db";
-import { isDemoSite } from "./demo";
 
 /** Stores library events in the store's `events` table, details in `props`. */
 function storage(store: TrackrStore): StorageAdapter {
@@ -28,18 +26,14 @@ function storage(store: TrackrStore): StorageAdapter {
 
 /**
  * Configuration of the library's handlers (`/collect`, `/pixel.gif`) on the request's
- * store: daily salts, sites with their domains and forwarding secrets. Only the demo
- * site is accepted.
+ * store: daily salts, sites with their domains and forwarding secrets. Every site in
+ * the database is accepted from its own domains or with its secret.
  */
-export function handlerConfig(
-  store: TrackrStore,
-  env: Bindings,
-): HandlerConfig {
+export function handlerConfig(store: TrackrStore): HandlerConfig {
   return {
     storage: storage(store),
     salt: (siteId, day) => store.salt(siteId, day),
     resolveSite: async (siteId) => {
-      if (!isDemoSite(env, siteId)) return null;
       const site = await store.getSite(siteId);
       return (
         site && {

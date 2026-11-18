@@ -195,7 +195,7 @@ async function postgresSetup(url: string): Promise<Setup> {
       pool: new pg.Pool({ connectionString: url, max: 4 }),
     }),
   });
-  await sql`DROP TABLE IF EXISTS ecommerce_events, links, events, daily_stats, site_secrets, site_domains, sites, salts, trackr_migrations`.execute(
+  await sql`DROP TABLE IF EXISTS sessions, user_sites, users, ecommerce_events, links, events, daily_stats, site_secrets, site_domains, sites, salts, trackr_migrations`.execute(
     db,
   );
   await migrate(db, "postgres");
@@ -476,5 +476,87 @@ describe.each(setups)("sessions and salts on %s", (_flavor, create) => {
       .select("session_id")
       .executeTakeFirstOrThrow();
     expect(row.session_id).toBe("0123456789abcdef");
+  });
+});
+
+describe.each(setups)("accounts on %s", (_flavor, create) => {
+  let setup: Setup;
+
+  beforeAll(async () => {
+    setup = await create();
+    const { db } = setup;
+    await db
+      .insertInto("sites")
+      .values([
+        { id: SITE, name: "B site", domain: "example.com" },
+        { id: OTHER, name: "A site", domain: "other.example" },
+      ])
+      .execute();
+    await db
+      .insertInto("users")
+      .values({
+        id: "u1",
+        email: "viewer@example.com",
+        password_hash: "x",
+        role: "viewer",
+        created_at: new Date(0).toISOString(),
+      })
+      .execute();
+    await db
+      .insertInto("user_sites")
+      .values({ user_id: "u1", site_id: SITE })
+      .execute();
+  });
+
+  afterAll(async () => {
+    await setup?.db.destroy();
+  });
+
+  it("lists sites by name, all or the given ones", async () => {
+    const { store } = setup;
+    expect((await store.listSites()).map((s) => s.id)).toEqual([OTHER, SITE]);
+    expect(await store.listSites([SITE])).toEqual([
+      { id: SITE, name: "B site", domain: "example.com" },
+    ]);
+    expect(await store.listSites([])).toEqual([]);
+  });
+
+  it("finds a user by email in any case", async () => {
+    const { store } = setup;
+    expect(await store.getUserByEmail(" Viewer@Example.com ")).toEqual({
+      id: "u1",
+      email: "viewer@example.com",
+      role: "viewer",
+      password_hash: "x",
+    });
+    expect(await store.getUserByEmail("nobody@example.com")).toBeNull();
+  });
+
+  it("returns the user of an unexpired session and deletes sessions", async () => {
+    const { store, db } = setup;
+    const now = Date.now();
+    await store.createSession({
+      id_hash: "old",
+      user_id: "u1",
+      expires_at: now - 1,
+    });
+    await store.createSession({
+      id_hash: "live",
+      user_id: "u1",
+      expires_at: now + 60_000,
+    });
+    expect(await store.getSessionUser("live", now)).toEqual({
+      id: "u1",
+      email: "viewer@example.com",
+      role: "viewer",
+      site_ids: [SITE],
+    });
+    expect(await store.getSessionUser("live", now + 60_000)).toBeNull();
+    // Creating a session removed the expired one
+    const rows = await db.selectFrom("sessions").select("id_hash").execute();
+    expect(rows).toEqual([{ id_hash: "live" }]);
+
+    await store.deleteSession("live");
+    expect(await store.getSessionUser("live", now)).toBeNull();
   });
 });

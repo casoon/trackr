@@ -1,6 +1,6 @@
-// trackr-api is a public, read-only demo: it only records and shows the visits
-// of the trackr homepage (trackr.casoon.de). DEMO_SITE_ID is set in wrangler.toml.
-// Without it every site id is rejected (fail-closed).
+// The demo site (DEMO_SITE_ID in wrangler.toml) can be read without signing in: the
+// public dashboard shows the visits of the trackr homepage. Without the variable no
+// site is public.
 
 export type DemoEnv = {
   DEMO_SITE_ID?: string;

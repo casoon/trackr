@@ -41,7 +41,7 @@ describe("POST /collect", () => {
     expect(body.error).toBe("Invalid event");
   });
 
-  it("returns 403 for a site other than the demo site", async () => {
+  it("returns 403 for a site from another site's domain", async () => {
     const other = await createOtherSite();
     const res = await collect({
       siteId: other.id,
@@ -56,19 +56,19 @@ describe("POST /collect", () => {
     expect(rows.length).toBe(0);
   });
 
-  it("returns 403 when DEMO_SITE_ID is not configured", async () => {
-    const site = await createDemoSite();
+  it("accepts every site of the database from its own domain", async () => {
+    const other = await createOtherSite();
     const res = await collect(
       {
-        siteId: site.id,
+        siteId: other.id,
         type: "pageview",
-        url: "https://trackr.casoon.de/",
+        url: "https://other.example.com/",
         ts: Date.now(),
       },
-      {},
+      { Origin: "https://other.example.com" },
       { DB: getTestDb() },
     );
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
   });
 
   it("returns 403 when the origin is not a domain of the site", async () => {

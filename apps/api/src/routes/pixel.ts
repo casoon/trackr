@@ -14,7 +14,7 @@ const pixel = new Hono<AppEnv>();
  * Embed: <img src="https://your-api.workers.dev/pixel.gif?siteId=xxx&url=https://yoursite.com/newsletter" width="1" height="1" />
  */
 pixel.get("/", (c) =>
-  createPixelHandler(handlerConfig(c.var.store, c.env))(c.req.raw),
+  createPixelHandler(handlerConfig(c.var.store))(c.req.raw),
 );
 
 export default pixel;

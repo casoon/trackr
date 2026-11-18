@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:watch": "vitest",
-    "site-secret": "node scripts/site-secret.mjs"
+    "site-secret": "node scripts/site-secret.mjs",
+    "user": "node scripts/user.ts"
   },
   "dependencies": {
     "@casoon/trackr": "workspace:*",
@@ -26,7 +27,8 @@
     "wrangler": "^4.164.0"
   },
   "scripts-info": {
-    "site-secret": "Erzeugt ein Weiterleitungs-Secret für eine Site und das SQL mit seinem Hash"
+    "site-secret": "Erzeugt ein Weiterleitungs-Secret für eine Site und das SQL mit seinem Hash",
+    "user": "Legt ein Portal-Konto an oder setzt sein Passwort zurück (gibt Passwort und SQL aus)"
   },
   "exports": {
     ".": "./src/index.ts"

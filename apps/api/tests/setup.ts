@@ -34,6 +34,9 @@ async function cleanDb() {
     db.prepare("DELETE FROM site_domains"),
     db.prepare("DELETE FROM daily_stats"),
     db.prepare("DELETE FROM site_secrets"),
+    db.prepare("DELETE FROM sessions"),
+    db.prepare("DELETE FROM user_sites"),
+    db.prepare("DELETE FROM users"),
     db.prepare("DELETE FROM sites WHERE id != ?").bind(DEMO_SITE_ID),
   ]);
 }
@@ -62,12 +65,14 @@ export async function createDemoSite(): Promise<SiteRow> {
   return site;
 }
 
-export async function createOtherSite(): Promise<SiteRow> {
+export async function createOtherSite(
+  domain = "other.example.com",
+): Promise<SiteRow> {
   const site = await getTestDb()
     .prepare(
-      "INSERT INTO sites (id, name, domain) VALUES (?, 'Other', 'other.example.com') RETURNING *",
+      "INSERT INTO sites (id, name, domain) VALUES (?, 'Other', ?) RETURNING *",
     )
-    .bind(crypto.randomUUID())
+    .bind(crypto.randomUUID(), domain)
     .first<SiteRow>();
   if (!site) throw new Error("Insert failed");
   return site;

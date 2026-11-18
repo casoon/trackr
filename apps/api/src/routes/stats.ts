@@ -1,6 +1,6 @@
 import { Hono } from "hono";
+import { mayRead } from "../auth";
 import type { AppEnv } from "../db";
-import { isDemoSite } from "../demo";
 
 const stats = new Hono<AppEnv>();
 
@@ -9,7 +9,7 @@ stats.get("/:siteId", async (c) => {
   try {
     const store = c.var.store;
     const siteId = c.req.param("siteId");
-    if (!isDemoSite(c.env, siteId)) {
+    if (!mayRead(c, siteId)) {
       return c.json({ error: "Not found" }, 404);
     }
     const from = Number.parseInt(c.req.query("from") || "0", 10);
@@ -25,7 +25,7 @@ stats.get("/:siteId", async (c) => {
 
     return c.json(statsData, {
       headers: {
-        "Cache-Control": "public, max-age=60",
+        "Cache-Control": "private, max-age=60",
       },
     });
   } catch (error) {

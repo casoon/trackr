@@ -19,9 +19,8 @@ function request(method: string, path: string, body?: unknown) {
   );
 }
 
-describe("Read-only demo API", () => {
+describe("Read routes without a session", () => {
   it.each([
-    ["GET", "/sites"],
     ["POST", "/sites"],
     ["DELETE", `/sites/${DEMO_SITE_ID}`],
     ["GET", `/export/${DEMO_SITE_ID}`],
@@ -57,7 +56,6 @@ describe("Read-only demo API", () => {
       await createDemoSite();
       const res = await request("GET", `${base}/${DEMO_SITE_ID}`);
       expect(res.status).toBe(200);
-      expect(res.headers.get("access-control-allow-origin")).toBe("*");
     },
   );
 });

@@ -11,7 +11,7 @@ import {
   splitUtm,
 } from "./daily.js";
 import { type Flavor, helpers } from "./dialect.js";
-import type { Database, EcommerceEventsTable } from "./schema.js";
+import type { Database, EcommerceEventsTable, Role } from "./schema.js";
 
 // Aggregate rows: drivers return counts as number (SQLite) or string (Postgres bigint),
 // so every value goes through Number() before it leaves the store.
@@ -29,6 +29,23 @@ export interface Site {
   /** SHA-256 hex of the forwarding secrets */
   secret_hashes: string[];
   created_at: string;
+}
+
+/** A portal account as the login reads it. */
+export interface User {
+  id: string;
+  email: string;
+  role: Role;
+  password_hash: string;
+}
+
+/** The account behind a valid session, with the sites a viewer may see. */
+export interface SessionUser {
+  id: string;
+  email: string;
+  role: Role;
+  /** Assigned sites (`user_sites`); admins see every site regardless */
+  site_ids: string[];
 }
 
 export interface NewEvent {
@@ -71,6 +88,21 @@ export interface Range {
 /** Everything the API reads from and writes to the database. */
 export interface TrackrStore {
   getSite(siteId: string): Promise<Site | null>;
+  /** Sites ordered by name; with `ids`, only those. */
+  listSites(
+    ids?: string[],
+  ): Promise<{ id: string; name: string; domain: string }[]>;
+  /** The account with this email (compared in lower case). */
+  getUserByEmail(email: string): Promise<User | null>;
+  /** Stores a session and deletes expired ones. */
+  createSession(session: {
+    id_hash: string;
+    user_id: string;
+    expires_at: number;
+  }): Promise<void>;
+  /** The account of an unexpired session. */
+  getSessionUser(idHash: string, now?: number): Promise<SessionUser | null>;
+  deleteSession(idHash: string): Promise<void>;
   insertEvent(event: NewEvent): Promise<void>;
   insertEcommerceEvent(event: NewEcommerceEvent): Promise<void>;
   /**
@@ -138,6 +170,59 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
         domains: [site.domain, ...more.map((r) => r.domain)],
         secret_hashes: secrets.map((r) => r.secret_hash),
       };
+    },
+
+    async listSites(ids) {
+      if (ids?.length === 0) return [];
+      let query = db
+        .selectFrom("sites")
+        .select(["id", "name", "domain"])
+        .orderBy("name")
+        .orderBy("id");
+      if (ids) query = query.where("id", "in", ids);
+      return query.execute();
+    },
+
+    async getUserByEmail(email) {
+      const user = await db
+        .selectFrom("users")
+        .select(["id", "email", "role", "password_hash"])
+        .where("email", "=", email.trim().toLowerCase())
+        .executeTakeFirst();
+      return user ?? null;
+    },
+
+    async createSession(session) {
+      await db
+        .deleteFrom("sessions")
+        .where("expires_at", "<=", Date.now())
+        .execute();
+      await db
+        .insertInto("sessions")
+        .values({ ...session, created_at: new Date().toISOString() })
+        .execute();
+    },
+
+    async getSessionUser(idHash, now = Date.now()) {
+      const user = await db
+        .selectFrom("sessions")
+        .innerJoin("users", "users.id", "sessions.user_id")
+        .select(["users.id", "users.email", "users.role"])
+        .where("sessions.id_hash", "=", idHash)
+        .where("sessions.expires_at", ">", now)
+        .executeTakeFirst();
+      if (!user) return null;
+      const sites = await db
+        .selectFrom("user_sites")
+        .select("site_id")
+        .where("user_id", "=", user.id)
+        .orderBy("site_id")
+        .execute();
+      return { ...user, site_ids: sites.map((r) => r.site_id) };
+    },
+
+    async deleteSession(idHash) {
+      await db.deleteFrom("sessions").where("id_hash", "=", idHash).execute();
     },
 
     async insertEvent(event) {
