@@ -1,4 +1,6 @@
-import { Hono } from "hono";
+import { hostAllowed, requestHost, secretMatches } from "@casoon/trackr/server";
+import type { Site } from "@casoon/trackr-store";
+import { type Context, Hono } from "hono";
 import { mayRead } from "../auth";
 import type { AppEnv } from "../db";
 
@@ -18,24 +20,55 @@ interface EcommerceEvent {
   ts: number;
 }
 
+const EVENT_TYPES = new Set([
+  "product_view",
+  "add_to_cart",
+  "checkout",
+  "purchase",
+]);
+
 const ecommerce = new Hono<AppEnv>();
+
+/**
+ * The site an e-commerce event may be stored for, as in `/collect`: sent from one of the
+ * site's domains, or by a server with `Authorization: Bearer <secret>`.
+ */
+async function ingestSite(
+  c: Context<AppEnv>,
+  siteId: string,
+): Promise<Site | null> {
+  const site = await c.var.store.getSite(siteId);
+  if (!site) return null;
+  const authorization = c.req.header("Authorization");
+  if (authorization !== undefined) {
+    const secret = /^Bearer\s+(\S+)$/i.exec(authorization)?.[1];
+    return secret && (await secretMatches(secret, site.secret_hashes))
+      ? site
+      : null;
+  }
+  const host = requestHost(c.req.raw);
+  return host && hostAllowed(host, site.domains) ? site : null;
+}
 
 // Track e-commerce event
 ecommerce.post("/track", async (c) => {
   try {
-    const store = c.var.store;
-    const { siteId, ...eventData } = await c.req.json<EcommerceEvent>();
-
-    if (!siteId) {
-      return c.json({ error: "Missing siteId" }, 400);
+    const body = await c.req.json<EcommerceEvent>().catch(() => null);
+    const { siteId, ...eventData } = body ?? ({} as EcommerceEvent);
+    if (
+      typeof siteId !== "string" ||
+      !EVENT_TYPES.has(eventData.event_type) ||
+      !Number.isFinite(eventData.ts)
+    ) {
+      return c.json({ error: "siteId, event_type and ts required" }, 400);
     }
 
-    const site = await store.getSite(siteId);
+    const site = await ingestSite(c, siteId);
     if (!site) {
-      return c.json({ error: "Invalid siteId" }, 403);
+      return c.json({ error: "Unknown site or origin not allowed" }, 403);
     }
 
-    await store.insertEcommerceEvent({ site_id: siteId, ...eventData });
+    await c.var.store.insertEcommerceEvent({ site_id: site.id, ...eventData });
 
     return c.json({ ok: true });
   } catch (error) {

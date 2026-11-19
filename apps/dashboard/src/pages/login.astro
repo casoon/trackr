@@ -15,7 +15,7 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
     </label>
     <p class="login-error" role="alert" x-text="error" x-show="error"></p>
     <button type="submit" :disabled="busy">Sign in</button>
-    <a href="/" class="login-demo">Show the live demo instead</a>
+    <a href="/" class="login-demo" x-show="demo" x-cloak>Show the live demo instead</a>
   </form>
 
   <script is:inline>
@@ -25,6 +25,12 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
         password: '',
         error: '',
         busy: false,
+        demo: false,
+        async init() {
+          // Without a sign-in, /api/sites lists only the public demo site, if any
+          const sites = await fetch('/api/sites').then((r) => r.json()).catch(() => []);
+          this.demo = sites.length > 0;
+        },
         async submit() {
           this.busy = true;
           this.error = '';
@@ -38,7 +44,12 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
               location.href = '/';
               return;
             }
-            this.error = res.status === 401 ? 'Email or password is wrong.' : 'Sign-in failed, please try again.';
+            this.error =
+              res.status === 401
+                ? 'Email or password is wrong.'
+                : res.status === 429
+                  ? 'Too many failed sign-ins. Please wait 15 minutes.'
+                  : 'Sign-in failed, please try again.';
           } catch {
             this.error = 'Sign-in failed, please try again.';
           }

@@ -210,8 +210,8 @@ async function readAll(store: TrackrStore) {
       .getSite(SITE)
       .then((site) => site && { ...site, created_at: site.created_at.length }),
     missingSite: await store.getSite("nope"),
-    link: await store.getLink("abc", SITE),
-    otherSiteLink: await store.getLink("abc", OTHER),
+    link: await store.getLink("abc"),
+    missingLink: await store.getLink("nope"),
     links: (await store.listLinks(SITE)).map(({ created_at, ...rest }) => ({
       ...rest,
       hasCreatedAt: created_at.length > 0,
@@ -256,7 +256,7 @@ describe.each(setups)("store on %s", (flavor, create) => {
     });
     expect(r.missingSite).toBeNull();
     expect(r.link).toEqual({ site_id: SITE, url: "https://example.com/x" });
-    expect(r.otherSiteLink).toBeNull();
+    expect(r.missingLink).toBeNull();
     expect(r.links).toEqual([
       {
         code: "abc",
@@ -549,6 +549,7 @@ describe.each(setups)("accounts on %s", (_flavor, create) => {
       id: "u1",
       email: "viewer@example.com",
       role: "viewer",
+      expires_at: now + 60_000,
       site_ids: [SITE],
     });
     expect(await store.getSessionUser("live", now + 60_000)).toBeNull();
@@ -556,8 +557,44 @@ describe.each(setups)("accounts on %s", (_flavor, create) => {
     const rows = await db.selectFrom("sessions").select("id_hash").execute();
     expect(rows).toEqual([{ id_hash: "live" }]);
 
+    await store.renewSession("live", now + 120_000);
+    expect(await store.getSessionUser("live", now + 60_000)).toMatchObject({
+      expires_at: now + 120_000,
+    });
+
     await store.deleteSession("live");
     expect(await store.getSessionUser("live", now)).toBeNull();
+  });
+
+  it("ends every session of an account", async () => {
+    const { store } = setup;
+    const expires_at = Date.now() + 60_000;
+    await store.createSession({ id_hash: "a", user_id: "u1", expires_at });
+    await store.createSession({ id_hash: "b", user_id: "u1", expires_at });
+    await store.deleteUserSessions("u1");
+    expect(await store.getSessionUser("a")).toBeNull();
+    expect(await store.getSessionUser("b")).toBeNull();
+  });
+
+  it("counts failed sign-ins per key and forgets them", async () => {
+    const { store } = setup;
+    const now = Date.now();
+    await store.recordLoginFailure(["email:x", "ip:y"], now - 2 * 86_400_000);
+    await store.recordLoginFailure(["email:x", "ip:y"], now - 60_000);
+    await store.recordLoginFailure(["email:x"], now);
+    expect(
+      await store.countLoginFailures(
+        ["email:x", "ip:y", "ip:z"],
+        now - 120_000,
+      ),
+    ).toEqual([2, 1, 0]);
+    // Rows older than a day went with the last write
+    expect(await store.countLoginFailures(["email:x"], 0)).toEqual([2]);
+
+    await store.clearLoginFailures("email:x");
+    expect(await store.countLoginFailures(["email:x", "ip:y"], 0)).toEqual([
+      0, 1,
+    ]);
   });
 });
 
@@ -595,6 +632,39 @@ describe.each(setups)("admin on %s", (_flavor, create) => {
     site = await store.getSite("s1");
     expect(site?.domains).toEqual(["one.example"]);
     expect(site?.secret_hashes).toEqual([]);
+  });
+
+  it("manages links with codes unique across sites", async () => {
+    const { store } = setup;
+    await store.createSite({
+      id: "s3",
+      name: "Three",
+      domain: "three.example",
+    });
+    await store.createLink({
+      code: "go",
+      site_id: "s3",
+      url: "https://a.example/",
+    });
+    await expect(
+      store.createLink({
+        code: "go",
+        site_id: "s3",
+        url: "https://b.example/",
+      }),
+    ).rejects.toThrow();
+    expect(await store.getLink("go")).toEqual({
+      site_id: "s3",
+      url: "https://a.example/",
+    });
+    expect(await store.listLinks("s3")).toEqual([
+      expect.objectContaining({ code: "go", clicks: 0 }),
+    ]);
+
+    await store.deleteLink("other-site", "go");
+    expect(await store.getLink("go")).not.toBeNull();
+    await store.deleteLink("s3", "go");
+    expect(await store.getLink("go")).toBeNull();
   });
 
   it("manages users, their sites and sessions", async () => {

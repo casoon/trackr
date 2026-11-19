@@ -380,6 +380,9 @@ const { title, bare = false } = Astro.props;
               <template x-if="user">
                 <button type="button" class="header-link" @click="signOut()">Sign out</button>
               </template>
+              <template x-if="user">
+                <button type="button" class="header-link" title="Ends your sessions in every browser" @click="signOut(true)">Sign out everywhere</button>
+              </template>
               <template x-if="ready && !user">
                 <a href="/login/" class="header-link">Sign in</a>
               </template>
@@ -419,8 +422,8 @@ const { title, bare = false } = Astro.props;
           switchSite(id) {
             location.search = `?site=${encodeURIComponent(id)}`;
           },
-          async signOut() {
-            await fetch('/api/auth/logout', { method: 'POST' });
+          async signOut(everywhere = false) {
+            await fetch(everywhere ? '/api/auth/logout-all' : '/api/auth/logout', { method: 'POST' });
             location.href = '/';
           },
         };

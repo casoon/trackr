@@ -127,12 +127,14 @@ export {
   getClientIp,
   getCountry,
   hostAllowed,
+  requestHost,
 } from "./context.js";
 export {
   createForwarder,
   createSecret,
   type ForwarderConfig,
   hashSecret,
+  secretMatches,
 } from "./forward.js";
 export {
   anonymizeIp,

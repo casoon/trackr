@@ -11,7 +11,7 @@ const links = new Hono<AppEnv>();
  * GET /l/:code   (mounted at root in index.ts)
  * Redirects to the target URL and records a click event.
  *
- * Links are created with SQL by the owner; there is no write endpoint.
+ * Admins create and delete links in the admin area (`/admin/sites/:id/links`).
  */
 
 links.get("/:siteId", async (c) => {
@@ -42,13 +42,7 @@ export async function handleLinkRedirect(
 ): Promise<Response> {
   const store = c.var.store;
   const code = c.req.param("code");
-  const demoSiteId = c.env.DEMO_SITE_ID;
-
-  if (!demoSiteId || !code) {
-    return new Response("Not found", { status: 404 });
-  }
-
-  const link = await store.getLink(code, demoSiteId);
+  const link = code ? await store.getLink(code) : null;
 
   if (!link) {
     return new Response("Not found", { status: 404 });

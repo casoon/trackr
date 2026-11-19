@@ -6,7 +6,7 @@ import type { AppEnv } from "../db";
 import { createPassword, hashPassword } from "../password";
 
 /**
- * Admin area: sites with their domains and forwarding secrets, and accounts. Admins
+ * Admin area: sites with their domains, forwarding secrets and short links, and accounts. Admins
  * only; changes only from the portal's own pages. Secrets and new passwords are
  * answered once and stored as hashes.
  */
@@ -66,9 +66,10 @@ admin.get("/sites", async (c) => {
   const sites = await store.listSites();
   const details = await Promise.all(
     sites.map(async ({ id }) => {
-      const [site, secrets] = await Promise.all([
+      const [site, secrets, links] = await Promise.all([
         store.getSite(id),
         store.listSecrets(id),
+        store.listLinks(id),
       ]);
       return (
         site && {
@@ -78,6 +79,7 @@ admin.get("/sites", async (c) => {
           domains: site.domains.slice(1),
           retention_days: site.retention_days,
           secrets,
+          links,
           demo: site.id === c.env.DEMO_SITE_ID,
         }
       );
@@ -156,6 +158,67 @@ admin.post("/sites/:id/secrets", async (c) => {
 
 admin.delete("/sites/:id/secrets/:hash", async (c) => {
   await c.var.store.removeSecret(c.req.param("id"), c.req.param("hash"));
+  return c.body(null, 204);
+});
+
+// ─── Links ──────────────────────────────────────────────────────────────────
+
+/** A target URL: http or https, absolute. */
+function targetUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2000) return null;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" || url.protocol === "http:"
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function linkCode(value: unknown): string | null {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value)
+    ? value
+    : null;
+}
+
+/** A random code of 7 characters from [A-Za-z0-9]. */
+function randomCode(): string {
+  const chars =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  return [...crypto.getRandomValues(new Uint8Array(7))]
+    .map((b) => chars[b % chars.length])
+    .join("");
+}
+
+/** Creates a short link `/l/<code>`; without `code` a random one. */
+admin.post("/sites/:id/links", async (c) => {
+  const input = await body(c);
+  const url = targetUrl(input.url);
+  const code =
+    input.code === undefined || input.code === ""
+      ? randomCode()
+      : linkCode(input.code);
+  if (!url || !code) {
+    return c.json(
+      {
+        error: "An http(s) URL and a code of letters, digits, - or _ required",
+      },
+      400,
+    );
+  }
+  const site = await c.var.store.getSite(c.req.param("id"));
+  if (!site) return c.json({ error: "Not found" }, 404);
+  try {
+    await c.var.store.createLink({ code, site_id: site.id, url });
+  } catch {
+    return c.json({ error: "This code is taken" }, 409);
+  }
+  return c.json({ code }, 201);
+});
+
+admin.delete("/sites/:id/links/:code", async (c) => {
+  await c.var.store.deleteLink(c.req.param("id"), c.req.param("code"));
   return c.body(null, 204);
 });
 

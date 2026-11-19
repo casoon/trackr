@@ -19,7 +19,7 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **Server:** Multi-site: with `resolveSite`, the handler takes `siteId` from the body, refuses unknown sites and requests from foreign origins with `403`, and sets `siteId` on the event. The pixel takes `siteId` as a query parameter.
 - **Client:** `init({ siteId })` sends the site id with every event.
 - **Server:** `country` is filled from the `CF-IPCountry` header (`countryHeader` to change or switch off).
-- **Server:** `validateEvent()`, `getClientIp()`, `getCountry()` and `hostAllowed()` are exported.
+- **Server:** `validateEvent()`, `getClientIp()`, `getCountry()`, `hostAllowed()`, `requestHost()` and `secretMatches()` are exported.
 - **Store:** `salt(siteId, day)` keeps the daily salt in the database and deletes earlier days; events store the session ID (migration 0002).
 - **Store:** A site can have further domains in `site_domains` and a `retention_days` setting (migration 0003); `getSite()` returns `domains` and `retention_days`.
 - **Store:** `postgresStore()` from `@casoon/trackr-store/postgres` and `migrate:postgres` to apply the migrations to `DATABASE_URL`.
@@ -27,10 +27,13 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **Store:** Daily totals in `daily_stats` (migration 0004): `rollup(siteId, day)` computes a day, `maintain()` rolls up yesterday and deletes raw events past each site's `retention_days` after rolling them up. On Postgres both are SQL functions (`trackr_rollup`, `trackr_maintain`) that `pg_cron` can call.
 - **API:** A nightly cron trigger runs `maintain()`; `/stats` reads days past the retention from the daily totals.
 - **API:** Accounts: `/auth/login`, `/auth/logout` and `/auth/me` with an HttpOnly session cookie; admins read every site, viewers the sites assigned to them, and everyone the public demo site. `/sites` lists the readable sites. `pnpm --filter @trackr/api user <email> [admin|viewer]` creates an account or resets its password.
-- **Dashboard:** Sign-in page (`/login/`), a site switcher for users with several sites (`?site=<id>`) and sign-out; without signing in it shows the public demo site, and without one it sends visitors to the sign-in page.
-- **Dashboard:** Admin area at `/admin/`: sites with domains, retention and forwarding secrets, and accounts with role, sites and password reset; secrets and passwords are shown once. The API routes are under `/admin/`.
+- **Dashboard:** Sign-in page (`/login/`), a site switcher for users with several sites (`?site=<id>`), sign-out and "Sign out everywhere"; without signing in it shows the public demo site, and without one it sends visitors to the sign-in page, which then offers no demo link.
+- **Dashboard:** Admin area at `/admin/`: sites with domains, retention, forwarding secrets and short links (own or random code), and accounts with role, sites and password reset; secrets and passwords are shown once. The API routes are under `/admin/`.
+- **API:** Login throttle: after five failed sign-ins for an email or twenty from an IP within 15 minutes, `/auth/login` answers `429` for 15 minutes. Only hashes of the email and of the salted IP are kept (migration 0008).
+- **API:** Sessions renew while in use and end after 30 days without a visit; `/auth/logout-all` ends every session of the account.
 - **Store:** Accounts and sessions in `users`, `user_sites` and `sessions` (migration 0007, password and session token as hashes only); `listSites()`, `getUserByEmail()`, `createSession()`, `getSessionUser()`, `deleteSession()`.
-- **Store:** Site and account management: `createSite()`, `updateSite()`, `deleteSite()`, `addDomain()`, `removeDomain()`, `listSecrets()`, `addSecret()`, `removeSecret()`, `listUsers()`, `createUser()`, `updateUser()`, `deleteUser()`.
+- **Store:** Site and account management: `createSite()`, `updateSite()`, `deleteSite()`, `addDomain()`, `removeDomain()`, `listSecrets()`, `addSecret()`, `removeSecret()`, `listUsers()`, `createUser()`, `updateUser()`, `deleteUser()`, `createLink()`, `deleteLink()`.
+- **Store:** `renewSession()` and `deleteUserSessions()`; `countLoginFailures()`, `recordLoginFailure()` and `clearLoginFailures()` on `login_failures` (migration 0008). `getLink(code)` resolves a code across sites.
 - **Portal:** Docker image (`Dockerfile`, `compose.yaml` with Postgres): a Node server with the dashboard, the API and the nightly maintenance that applies the migrations at start. `trackr admin <email>` creates the first admin, `trackr migrate` applies migrations; `PUBLIC_URL` sets the address behind a TLS proxy. Details: [Installation](https://github.com/casoon/trackr/blob/master/apps/README.md#installation).
 - **Store:** `migratePostgres()` applies the Postgres migrations to a connection string, `migrate()` takes the migrations directory, and `postgresStore()` a pool size (`max`).
 - **Store:** Forwarding secrets of a site in `site_secrets` (migration 0005, hashes only); `getSite()` returns `secret_hashes`. `pnpm --filter @trackr/api site-secret <siteId>` creates one.
@@ -45,7 +48,7 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **Server:** The client IP is read from `CF-Connecting-IP` first, then `X-Real-IP`, then `X-Forwarded-For`; `clientIp` replaces the lookup.
 - **Pixel:** The pixel handler detects device, browser and OS like `createHandler()` and marks its events with `props.pixel = true`.
 - **API:** `/collect` and `/pixel.gif` store a salted session ID and validate with `validateEvent()` from the library.
-- **API:** `/collect`, `/pixel.gif` and `/ecommerce/track` accept every site in the database, no longer only the demo site; read routes no longer send CORS headers and are cached privately.
+- **API:** `/collect`, `/pixel.gif` and `/ecommerce/track` accept every site in the database, no longer only the demo site; `/ecommerce/track` checks the origin or forwarding secret like `/collect`. `/l/:code` redirects links of every site. Read routes no longer send CORS headers and are cached privately.
 - **API:** The API runs inside the dashboard's worker under `/api` (link redirects stay on `/l/:code`), with the nightly cron; the separate `trackr-api` worker is gone. The dashboard reads from `/api` on its own origin.
 - **API:** `/stats` counts visitors by daily session ID, sessions by a 30-minute gap and bounces as sessions with one page; `pageviews` counts only pageviews, no longer all events.
 - **Contributors:** The repository is a pnpm workspace: the library is in `packages/trackr`, the API and dashboard from the former trackr-dashboard repository are in `apps/` under AGPL-3.0-or-later.

@@ -115,9 +115,21 @@ export interface TrackrStore {
     user_id: string;
     expires_at: number;
   }): Promise<void>;
-  /** The account of an unexpired session. */
-  getSessionUser(idHash: string, now?: number): Promise<SessionUser | null>;
+  /** The account of an unexpired session, with the session's expiry. */
+  getSessionUser(
+    idHash: string,
+    now?: number,
+  ): Promise<(SessionUser & { expires_at: number }) | null>;
+  /** Moves the expiry of a session (sliding sign-in). */
+  renewSession(idHash: string, expiresAt: number): Promise<void>;
   deleteSession(idHash: string): Promise<void>;
+  /** Ends every session of an account. */
+  deleteUserSessions(userId: string): Promise<void>;
+  /** Failed sign-ins per key since `since` (Unix milliseconds). */
+  countLoginFailures(keys: string[], since: number): Promise<number[]>;
+  /** Records a failed sign-in under each key and deletes rows older than a day. */
+  recordLoginFailure(keys: string[], now?: number): Promise<void>;
+  clearLoginFailures(key: string): Promise<void>;
 
   // Admin area
   createSite(site: {
@@ -158,10 +170,15 @@ export interface TrackrStore {
    * Creating one deletes the salts of all days before it. Fits `HandlerConfig.salt`.
    */
   salt(siteId: string, day: string): Promise<string>;
-  getLink(
-    code: string,
-    siteId: string,
-  ): Promise<{ site_id: string; url: string } | null>;
+  /** The link behind a code; codes are unique across sites. */
+  getLink(code: string): Promise<{ site_id: string; url: string } | null>;
+  /** Fails if the code exists. */
+  createLink(link: {
+    code: string;
+    site_id: string;
+    url: string;
+  }): Promise<void>;
+  deleteLink(siteId: string, code: string): Promise<void>;
   listLinks(
     siteId: string,
   ): Promise<
@@ -255,7 +272,12 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
       const user = await db
         .selectFrom("sessions")
         .innerJoin("users", "users.id", "sessions.user_id")
-        .select(["users.id", "users.email", "users.role"])
+        .select([
+          "users.id",
+          "users.email",
+          "users.role",
+          "sessions.expires_at",
+        ])
         .where("sessions.id_hash", "=", idHash)
         .where("sessions.expires_at", ">", now)
         .executeTakeFirst();
@@ -266,11 +288,55 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
         .where("user_id", "=", user.id)
         .orderBy("site_id")
         .execute();
-      return { ...user, site_ids: sites.map((r) => r.site_id) };
+      return {
+        ...user,
+        expires_at: Number(user.expires_at),
+        site_ids: sites.map((r) => r.site_id),
+      };
+    },
+
+    async renewSession(idHash, expiresAt) {
+      await db
+        .updateTable("sessions")
+        .set({ expires_at: expiresAt })
+        .where("id_hash", "=", idHash)
+        .execute();
     },
 
     async deleteSession(idHash) {
       await db.deleteFrom("sessions").where("id_hash", "=", idHash).execute();
+    },
+
+    async deleteUserSessions(userId) {
+      await db.deleteFrom("sessions").where("user_id", "=", userId).execute();
+    },
+
+    async countLoginFailures(keys, since) {
+      if (keys.length === 0) return [];
+      const rows = await db
+        .selectFrom("login_failures")
+        .select(["key", (eb) => eb.fn.countAll().as("n")])
+        .where("key", "in", keys)
+        .where("ts", ">=", since)
+        .groupBy("key")
+        .execute();
+      return keys.map((key) => Number(rows.find((r) => r.key === key)?.n ?? 0));
+    },
+
+    async recordLoginFailure(keys, now = Date.now()) {
+      await db
+        .deleteFrom("login_failures")
+        .where("ts", "<", now - DAY_MS)
+        .execute();
+      if (keys.length === 0) return;
+      await db
+        .insertInto("login_failures")
+        .values(keys.map((key) => ({ key, ts: now })))
+        .execute();
+    },
+
+    async clearLoginFailures(key) {
+      await db.deleteFrom("login_failures").where("key", "=", key).execute();
     },
 
     async createSite(site) {
@@ -477,14 +543,28 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
       return row.salt;
     },
 
-    async getLink(code, siteId) {
+    async getLink(code) {
       const link = await db
         .selectFrom("links")
         .select(["site_id", "url"])
         .where("code", "=", code)
-        .where("site_id", "=", siteId)
         .executeTakeFirst();
       return link ?? null;
+    },
+
+    async createLink(link) {
+      await db
+        .insertInto("links")
+        .values({ ...link, created_at: new Date().toISOString() })
+        .execute();
+    },
+
+    async deleteLink(siteId, code) {
+      await db
+        .deleteFrom("links")
+        .where("site_id", "=", siteId)
+        .where("code", "=", code)
+        .execute();
     },
 
     async listLinks(siteId) {

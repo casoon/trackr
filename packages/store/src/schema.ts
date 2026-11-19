@@ -16,6 +16,7 @@ export interface Database {
   users: UsersTable;
   user_sites: UserSitesTable;
   sessions: SessionsTable;
+  login_failures: LoginFailuresTable;
 }
 
 export type Role = "admin" | "viewer";
@@ -44,6 +45,14 @@ export interface SessionsTable {
   /** Unix milliseconds */
   expires_at: number;
   created_at: string;
+}
+
+/** Failed sign-ins for the login throttle (migrations/…/0008_login_failures.sql). */
+export interface LoginFailuresTable {
+  /** 'email:' or 'ip:' followed by a SHA-256 hex; never a raw IP */
+  key: string;
+  /** Unix milliseconds */
+  ts: number;
 }
 
 /** Hashes of the forwarding secrets of a site. */

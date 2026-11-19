@@ -44,15 +44,16 @@ describe("Links", () => {
     expect(res.headers.get("location")).toBe("https://trackr.casoon.de/target");
   });
 
-  it("GET /l/:code returns 404 for links of other sites", async () => {
+  it("GET /l/:code redirects links of every site", async () => {
     const other = await createOtherSite();
-    await createLink(other.id, "other1", "https://evil.example.com/");
+    await createLink(other.id, "other1", "https://other.example.com/");
 
     const res = await app.fetch(
       new Request("http://localhost/l/other1"),
       demoEnv(),
     );
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("https://other.example.com/");
   });
 
   it("GET /l/:code returns 404 for unknown code", async () => {

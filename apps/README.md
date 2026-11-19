@@ -73,9 +73,14 @@ Postgres, `DATABASE_URL=… node dist-node/cli.js admin you@example.com` (after
 ## Accounts
 
 Users sign in with email and password; the session is an HttpOnly cookie whose token
-the database keeps only as a SHA-256 hash (`sessions`, 30 days). Passwords are stored
-as PBKDF2-SHA-256 hashes (`users`). An admin sees every site; a viewer sees the sites
-in `user_sites`.
+the database keeps only as a SHA-256 hash (`sessions`). A session ends after 30 days
+without a visit; "Sign out everywhere" ends all sessions of the account. Passwords are
+stored as PBKDF2-SHA-256 hashes (`users`). An admin sees every site; a viewer sees the
+sites in `user_sites`.
+
+After five failed sign-ins for one email, or twenty from one IP, within 15 minutes, the
+sign-in answers `429` for 15 minutes. `login_failures` keeps a SHA-256 of the email and of
+the IP with the day's secret salt, never the address itself, and forgets rows after a day.
 
 The first admin comes from the command line ([Installation](#installation)). On D1 it
 prints a new password and the SQL that stores its hash (an existing email keeps role and
@@ -223,27 +228,30 @@ docker build -t trackr .                # or the Docker image
 
 ## API Endpoints
 
-Paths are relative to `/api` (`/l/:code` also answers without it). Ingest accepts every
-site in the database (from its domains, or forwarded with its secret); read routes answer
+Paths are relative to `/api` (`/l/:code` also answers without it). Ingest (`/collect`,
+`/pixel.gif`, `/ecommerce/track`) accepts every site in the database from its domains, or
+forwarded with its secret (the pixel without an origin check); read routes answer
 `404` for sites the request may not read.
 
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/auth/login` | Sign in with `{ email, password }`; sets the session cookie |
 | `POST` | `/auth/logout` | End the session |
+| `POST` | `/auth/logout-all` | End every session of the signed-in account |
 | `GET` | `/auth/me` | The signed-in account, or 401 |
 | `GET` | `/sites` | Sites the request may read (the demo site is marked `demo`) |
 | `GET`, `POST`, `PATCH`, `DELETE` | `/admin/sites…`, `/admin/users…` | Admin area (admins only) |
 | `POST` | `/collect` | Ingest a tracking event |
 | `GET` | `/pixel.gif?siteId=&url=` | Transparent GIF pageview |
 | `POST` | `/ecommerce/track` | Ingest an e-commerce event |
-| `GET` | `/l/:code` | Redirect an existing link of the demo site + record click |
+| `GET` | `/l/:code` | Redirect a short link + record click |
 | `GET` | `/stats/:siteId` | Aggregated analytics |
 | `GET` | `/behavior/:siteId` | Behavior metrics |
 | `GET` | `/ecommerce/:siteId` | E-commerce metrics |
 | `GET` | `/links/:siteId` | Links of a site with click counts |
 
-Sites and links are managed with SQL, not over the API.
+Admins manage sites, accounts and short links in the admin area (`/admin/`); link codes
+are unique across sites.
 
 ### Stats Response Shape
 
@@ -265,7 +273,7 @@ Sites and links are managed with SQL, not over the API.
 ## Database Schema
 
 See `packages/store/migrations/`: `sites`, `site_domains`, `site_secrets`, `events`, `salts`,
-`daily_stats`, `links`, `ecommerce_events`, `users`, `user_sites`, `sessions`. `ts` is Unix milliseconds (INTEGER), `created_at`
+`daily_stats`, `links`, `ecommerce_events`, `users`, `user_sites`, `sessions`, `login_failures`. `ts` is Unix milliseconds (INTEGER), `created_at`
 an ISO 8601 UTC string, `props` a JSON object stored as TEXT and read with
 `json_extract()`.
 

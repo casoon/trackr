@@ -179,4 +179,62 @@ describe("Admin area", () => {
       204,
     );
   });
+
+  it("creates and deletes short links of a site", async () => {
+    await createUser("admin@example.com", "admin");
+    const cookie = await session("admin@example.com");
+    const created = await send("POST", "/admin/sites", cookie, {
+      name: "Shop",
+      domain: "shop.example",
+    });
+    const { id } = (await created.json()) as { id: string };
+    const links = `/admin/sites/${id}/links`;
+
+    const named = await send("POST", links, cookie, {
+      code: "spring",
+      url: "https://shop.example/sale",
+    });
+    expect(named.status).toBe(201);
+    expect(await named.json()).toEqual({ code: "spring" });
+    const random = await send("POST", links, cookie, {
+      url: "https://shop.example/",
+    });
+    const { code } = (await random.json()) as { code: string };
+    expect(code).toMatch(/^[A-Za-z0-9]{7}$/);
+
+    expect(
+      (
+        await send("POST", links, cookie, {
+          code: "spring",
+          url: "https://x.example/",
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await send("POST", links, cookie, { url: "javascript:alert(1)" }))
+        .status,
+    ).toBe(400);
+    expect(
+      (
+        await send("POST", links, cookie, {
+          code: "a b",
+          url: "https://x.example/",
+        })
+      ).status,
+    ).toBe(400);
+
+    const redirect = await get("/l/spring");
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get("location")).toBe("https://shop.example/sale");
+    const sites = (await (await get("/admin/sites", cookie)).json()) as {
+      id: string;
+      links: { code: string; clicks: number }[];
+    }[];
+    const list = sites.find((s) => s.id === id)?.links ?? [];
+    expect(list).toHaveLength(2);
+    expect(list.find((l) => l.code === "spring")?.clicks).toBe(1);
+
+    expect((await send("DELETE", `${links}/spring`, cookie)).status).toBe(204);
+    expect((await get("/l/spring")).status).toBe(404);
+  });
 });

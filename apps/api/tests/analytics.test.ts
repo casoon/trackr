@@ -1,6 +1,7 @@
+import { createSecret, hashSecret } from "@casoon/trackr/server";
 import { describe, expect, it, vi } from "vitest";
 import app from "../src/index";
-import { DEMO_SITE_ID, demoEnv, getTestDb } from "./setup";
+import { createOtherSite, DEMO_SITE_ID, demoEnv, getTestDb } from "./setup";
 
 const DAY = 24 * 60 * 60 * 1000;
 // 2026-10-01T12:00:00Z
@@ -334,5 +335,51 @@ describe("Analytics reads on D1", () => {
       url: "/newsletter",
       pixel: 1,
     });
+  });
+
+  it("POST /ecommerce/track accepts a site's own domains or its secret only", async () => {
+    const other = await createOtherSite("shop.example.com");
+    const secret = createSecret();
+    await getTestDb()
+      .prepare(
+        "INSERT INTO site_secrets (site_id, secret_hash, created_at) VALUES (?, ?, ?)",
+      )
+      .bind(other.id, await hashSecret(secret), new Date().toISOString())
+      .run();
+    const event = { siteId: other.id, event_type: "purchase", ts: T0 };
+
+    // The demo site's origin (set by post()) is not a domain of this site
+    expect((await post("/ecommerce/track", event)).status).toBe(403);
+    expect(
+      (
+        await post("/ecommerce/track", event, {
+          Origin: "https://www.shop.example.com",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await post("/ecommerce/track", event, {
+          Authorization: `Bearer ${createSecret()}`,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await post("/ecommerce/track", event, {
+          Authorization: `Bearer ${secret}`,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await post("/ecommerce/track", { ...event, event_type: "refund" }))
+        .status,
+    ).toBe(400);
+
+    const row = await getTestDb()
+      .prepare("SELECT COUNT(*) AS n FROM ecommerce_events WHERE site_id = ?")
+      .bind(other.id)
+      .first<{ n: number }>();
+    expect(row?.n).toBe(2);
   });
 });

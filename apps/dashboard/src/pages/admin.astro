@@ -61,6 +61,20 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
             </template>
             <button type="button" @click="newSecret(site)">New secret</button>
           </div>
+
+          <div class="row">
+            <span class="label">Short links</span>
+            <template x-for="l in site.links" :key="l.code">
+              <span class="chip"><span x-text="`${location.origin}/l/${l.code} → ${l.url} · ${l.clicks} clicks`"></span>
+                <button type="button" :aria-label="`Delete link ${l.code}`" @click="confirm(`Delete /l/${l.code}? The short URL stops working.`) && call('DELETE', `/sites/${site.id}/links/${encodeURIComponent(l.code)}`)">×</button>
+              </span>
+            </template>
+            <form @submit.prevent="addLink(site, $event.target)">
+              <input name="url" type="url" placeholder="https://example.com/page" aria-label="Target URL" required />
+              <input name="code" placeholder="code (optional)" aria-label="Code" pattern="[A-Za-z0-9_\-]{1,64}" class="narrow" />
+              <button>Add link</button>
+            </form>
+          </div>
         </article>
       </template>
 
@@ -170,6 +184,11 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
           if (confirm(`Delete ${site.name} with all its data? This cannot be undone.`)) {
             this.call('DELETE', `/sites/${site.id}`);
           }
+        },
+
+        async addLink(site, form) {
+          const data = await this.call('POST', `/sites/${site.id}/links`, { url: form.url.value, code: form.code.value });
+          if (data) form.reset();
         },
 
         async newSecret(site) {

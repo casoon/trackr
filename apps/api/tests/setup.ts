@@ -37,6 +37,7 @@ async function cleanDb() {
     db.prepare("DELETE FROM daily_stats"),
     db.prepare("DELETE FROM site_secrets"),
     db.prepare("DELETE FROM sessions"),
+    db.prepare("DELETE FROM login_failures"),
     db.prepare("DELETE FROM user_sites"),
     db.prepare("DELETE FROM users"),
     db.prepare("DELETE FROM sites WHERE id != ?").bind(DEMO_SITE_ID),
