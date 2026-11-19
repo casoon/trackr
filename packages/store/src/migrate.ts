@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { type Kysely, sql } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
+import pg from "pg";
 import type { Flavor } from "./dialect.js";
 import type { Database } from "./schema.js";
 
@@ -10,14 +11,15 @@ export function migrationsDir(flavor: Flavor): string {
 }
 
 /**
- * Applies the SQL files in `migrations/<flavor>/` that are not yet recorded in
- * `trackr_migrations`, in file-name order, each in its own transaction.
- * Cloudflare D1 uses `wrangler d1 migrations apply` on the sqlite directory instead.
- * Returns the names of the files it applied.
+ * Applies the SQL files in `migrations/<flavor>/` (or `dir`, e.g. next to a bundle) that
+ * are not yet recorded in `trackr_migrations`, in file-name order, each in its own
+ * transaction. Cloudflare D1 uses `wrangler d1 migrations apply` on the sqlite
+ * directory instead. Returns the names of the files it applied.
  */
 export async function migrate(
   db: Kysely<Database>,
   flavor: Flavor,
+  dir = migrationsDir(flavor),
 ): Promise<string[]> {
   await sql`CREATE TABLE IF NOT EXISTS trackr_migrations (name TEXT PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL)`.execute(
     db,
@@ -29,7 +31,6 @@ export async function migrate(
       )
     ).rows.map((r) => r.name),
   );
-  const dir = migrationsDir(flavor);
   const files = (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort();
   const applied: string[] = [];
   for (const file of files) {
@@ -46,6 +47,23 @@ export async function migrate(
     applied.push(file);
   }
   return applied;
+}
+
+/** Applies the Postgres migrations to the database at `connectionString`. */
+export async function migratePostgres(
+  connectionString: string,
+  dir?: string,
+): Promise<string[]> {
+  const db = new Kysely<Database>({
+    dialect: new PostgresDialect({
+      pool: new pg.Pool({ connectionString, max: 1 }),
+    }),
+  });
+  try {
+    return await migrate(db, "postgres", dir);
+  } finally {
+    await db.destroy();
+  }
 }
 
 /**

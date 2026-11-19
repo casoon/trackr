@@ -11,13 +11,64 @@ to signed-in users. Admins see every site, viewers the sites assigned to them. O
 site can be public (`DEMO_SITE_ID`): https://trackr-dashboard.casoon.dev shows the
 visits of the trackr homepage (https://trackr.casoon.de) without signing in.
 
-The API is mounted into the dashboard's worker: one origin, the API under `/api/*`
-(and link redirects under `/l/*`), the pages everywhere else, and the API's nightly
-cron as the worker's `scheduled` handler (`apps/dashboard/src/worker.ts`).
+One origin: the API under `/api/*` (and link redirects under `/l/*`), the static
+dashboard pages everywhere else (`apps/dashboard/src/portal.ts`). It runs on Cloudflare as
+one worker with a nightly cron (`src/worker.ts`), or as a Node server in a Docker image
+(`src/node/server.ts`).
 
 The demo site id lives in `apps/dashboard/wrangler.toml` (`DEMO_SITE_ID`),
 `apps/dashboard/src/demo.ts` and `apps/api/seeds/demo_site.sql`. Without
 `DEMO_SITE_ID` no site is public.
+
+## Installation
+
+### Docker (Node server, Postgres)
+
+The image serves the pages and the API on port 3000, applies the migrations at start and
+runs the nightly maintenance itself. `compose.yaml` in the repository root starts it with
+a Postgres of its own:
+
+```bash
+POSTGRES_PASSWORD=<choose one> docker compose up -d
+docker compose exec trackr trackr admin you@example.com   # prints the password once
+```
+
+Then sign in at http://localhost:3000/ and add the first site in the admin area. Any
+Postgres 15 or newer works instead of the bundled one (Supabase, Neon, a server of your
+own): run only the `trackr` service with your `DATABASE_URL`.
+
+| Variable | |
+|---|---|
+| `DATABASE_URL` | `postgres://user:password@host:5432/db` (required) |
+| `PUBLIC_URL` | The address users open, e.g. `https://trackr.example.com`. Set it behind a TLS-terminating proxy: the login cookie is then `Secure` and the origin check matches |
+| `PORT` | Default `3000` |
+| `DEMO_SITE_ID` | A site anyone may read without signing in (optional) |
+
+`trackr migrate` applies the migrations without a restart; `trackr admin <email>` also
+gives an existing account a new password and the admin role. Without Docker:
+`pnpm --filter @trackr/dashboard build:node` puts the server, pages and migrations into
+`apps/dashboard/dist-node/`; start it with `node dist-node/server.js` (the CLI is
+`node dist-node/cli.js`).
+
+### Cloudflare (Worker, D1 or Postgres)
+
+One worker with the pages as static assets, the API and a cron trigger. In
+`apps/dashboard/wrangler.toml`, set the worker `name`, the D1 `database_id` (from
+`wrangler d1 create trackr`) or a Hyperdrive binding (see [Postgres](#postgres)), and
+remove `DEMO_SITE_ID` unless one site should be public. Then:
+
+```bash
+pnpm install
+pnpm --filter @casoon/trackr build
+cd apps/dashboard
+pnpm db:migrate:remote        # D1; Postgres: see below
+pnpm run deploy
+```
+
+The first admin: `pnpm --filter @trackr/api user you@example.com` prints a password and
+the SQL for it, run with `pnpm wrangler d1 execute DB --remote --command "<SQL>"`. On
+Postgres, `DATABASE_URL=… node dist-node/cli.js admin you@example.com` (after
+`pnpm build:node`) writes it directly.
 
 ## Accounts
 
@@ -26,8 +77,9 @@ the database keeps only as a SHA-256 hash (`sessions`, 30 days). Passwords are s
 as PBKDF2-SHA-256 hashes (`users`). An admin sees every site; a viewer sees the sites
 in `user_sites`.
 
-The first admin, and a password reset, come from the command line: it prints a new
-password and the SQL that stores its hash (an existing email keeps role and sites).
+The first admin comes from the command line ([Installation](#installation)). On D1 it
+prints a new password and the SQL that stores its hash (an existing email keeps role and
+sites):
 
 ```bash
 pnpm --filter @trackr/api user you@example.com            # admin
@@ -39,6 +91,7 @@ cd apps/dashboard && pnpm wrangler d1 execute DB --remote --command "<printed SQ
 
 Signed-in users pick the site in the header (`?site=<id>` in the URL); without signing in
 the dashboard shows the public demo site, or the sign-in page at `/login/` if there is none.
+An admin of an installation without sites starts in the admin area.
 
 - Overview: visitors, pageviews, bounce rate, avg. time, live visitors, trend chart (24h / 7d / 30d / 90d), top pages, countries, browsers, OS
 - Traffic sources: referrers, UTM campaigns, countries
@@ -47,10 +100,10 @@ the dashboard shows the public demo site, or the sign-in page at `/login/` if th
 
 ## Tech Stack
 
-- **API:** Hono, mounted into the dashboard's worker under `/api`
-- **Frontend:** Astro + Alpine.js + Chart.js
-- **Database:** Cloudflare D1 (`trackr`, binding `DB`) or Postgres through Hyperdrive (binding `HYPERDRIVE`), read and written only through `@casoon/trackr-store` (`packages/store`)
-- **Deployment:** one Cloudflare Worker (`trackr-dashboard`)
+- **API:** Hono, under `/api` of the portal
+- **Frontend:** Astro (static build) + Alpine.js + Chart.js
+- **Database:** Cloudflare D1 (`trackr`, binding `DB`) or Postgres through Hyperdrive (binding `HYPERDRIVE`); in Docker, Postgres (`DATABASE_URL`). Read and written only through `@casoon/trackr-store` (`packages/store`)
+- **Deployment:** one Cloudflare Worker (`trackr-dashboard`), or the Docker image (`Dockerfile`, `compose.yaml`)
 
 ## Development
 
@@ -63,7 +116,8 @@ pnpm --filter @casoon/trackr build   # the API imports the library's build
 cd apps/dashboard
 pnpm db:migrate:local          # wrangler d1 migrations apply DB --local
 pnpm wrangler d1 execute DB --local --file ../api/seeds/demo_site.sql
-pnpm dev                       # pages on http://localhost:4321/, API on /api/
+pnpm dev:worker                # pages and API on http://localhost:8787/
+pnpm dev                       # second terminal: pages with hot reload on :4321, API from :8787
 ```
 
 Links of the demo site are rows in `links`, added with SQL, e.g.
@@ -152,8 +206,8 @@ E-commerce events are not deleted.
 A cron trigger of the worker (`[triggers]` in `apps/dashboard/wrangler.toml`, 02:15 UTC) runs
 `maintain()` from the store: daily totals for yesterday, then daily totals and deletion
 of raw events past the retention. To run it by hand, or without Workers, call
-`store.maintain()`. On Postgres the same steps are SQL functions, so `pg_cron` can run
-them instead:
+`store.maintain()`; the Docker image runs it itself at the same time. On Postgres the same
+steps are SQL functions, so `pg_cron` can run them instead:
 
 ```sql
 SELECT cron.schedule('trackr-maintain', '15 2 * * *', 'SELECT trackr_maintain()');
@@ -164,6 +218,7 @@ SELECT cron.schedule('trackr-maintain', '15 2 * * *', 'SELECT trackr_maintain()'
 ```bash
 pnpm --filter @casoon/trackr build
 cd apps/dashboard && pnpm run deploy    # worker trackr-dashboard: pages, /api, cron
+docker build -t trackr .                # or the Docker image
 ```
 
 ## API Endpoints

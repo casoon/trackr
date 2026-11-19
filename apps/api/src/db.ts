@@ -8,6 +8,8 @@ export type Bindings = DemoEnv & {
   DB?: D1Database;
   /** Hyperdrive in front of a Postgres; takes precedence over DB */
   HYPERDRIVE?: Hyperdrive;
+  /** Node server: one long-lived store with its own pool; takes precedence over both */
+  STORE?: TrackrStore;
 };
 
 /** Hono environment of every route: the bindings, the request's store and the signed-in user. */

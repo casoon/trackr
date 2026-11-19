@@ -31,6 +31,8 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **Dashboard:** Admin area at `/admin/`: sites with domains, retention and forwarding secrets, and accounts with role, sites and password reset; secrets and passwords are shown once. The API routes are under `/admin/`.
 - **Store:** Accounts and sessions in `users`, `user_sites` and `sessions` (migration 0007, password and session token as hashes only); `listSites()`, `getUserByEmail()`, `createSession()`, `getSessionUser()`, `deleteSession()`.
 - **Store:** Site and account management: `createSite()`, `updateSite()`, `deleteSite()`, `addDomain()`, `removeDomain()`, `listSecrets()`, `addSecret()`, `removeSecret()`, `listUsers()`, `createUser()`, `updateUser()`, `deleteUser()`.
+- **Portal:** Docker image (`Dockerfile`, `compose.yaml` with Postgres): a Node server with the dashboard, the API and the nightly maintenance that applies the migrations at start. `trackr admin <email>` creates the first admin, `trackr migrate` applies migrations; `PUBLIC_URL` sets the address behind a TLS proxy. Details: [Installation](https://github.com/casoon/trackr/blob/master/apps/README.md#installation).
+- **Store:** `migratePostgres()` applies the Postgres migrations to a connection string, `migrate()` takes the migrations directory, and `postgresStore()` a pool size (`max`).
 - **Store:** Forwarding secrets of a site in `site_secrets` (migration 0005, hashes only); `getSite()` returns `secret_hashes`. `pnpm --filter @trackr/api site-secret <siteId>` creates one.
 
 - **Store:** `packages/store` (`@casoon/trackr-store`, not yet published) reads and writes all analytics data through one interface on Postgres and on SQLite / Cloudflare D1, with migrations for both. The API uses it on D1.
@@ -38,6 +40,8 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ### Changed
 
+- **Dashboard:** The pages are a static build: the worker serves them from its assets and the API under `/api`; the Astro Cloudflare adapter is gone. `pnpm dev` takes the API from `pnpm dev:worker` (port 8787).
+- **Dashboard:** An admin of an installation without sites starts in the admin area instead of the sign-in page.
 - **Server:** The client IP is read from `CF-Connecting-IP` first, then `X-Real-IP`, then `X-Forwarded-For`; `clientIp` replaces the lookup.
 - **Pixel:** The pixel handler detects device, browser and OS like `createHandler()` and marks its events with `props.pixel = true`.
 - **API:** `/collect` and `/pixel.gif` store a salted session ID and validate with `validateEvent()` from the library.

@@ -9,13 +9,13 @@ Documentation: https://casoon.github.io/trackr/
 | Path | What | License |
 |---|---|---|
 | [`packages/trackr`](packages/trackr) | `@casoon/trackr` on npm: browser script, server handler, storage adapters | LGPL-3.0-or-later |
-| [`apps/api`](apps/api) | API (Hono on Cloudflare Workers): ingest, stats, links, pixel | AGPL-3.0-or-later |
-| [`apps/dashboard`](apps/dashboard) | Dashboard (Astro) | AGPL-3.0-or-later |
+| [`apps/api`](apps/api) | API (Hono): ingest, stats, accounts, admin, links, pixel | AGPL-3.0-or-later |
+| [`apps/dashboard`](apps/dashboard) | Portal: dashboard (Astro) with the API, as Cloudflare Worker or Node server (`Dockerfile`) | AGPL-3.0-or-later |
 | [`packages/store`](packages/store) | Database layer on Kysely: Postgres and SQLite / Cloudflare D1 | LGPL-3.0-or-later |
 | [`packages/shared`](packages/shared) | Types shared by API and dashboard | LGPL-3.0-or-later |
 | [`site`](site), [`docs`](docs) | Project site on GitHub Pages | — |
 
-API and dashboard: [apps/README.md](apps/README.md).
+API, dashboard and installation (Docker or Cloudflare): [apps/README.md](apps/README.md).
 
 ## Development
 

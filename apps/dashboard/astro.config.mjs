@@ -1,24 +1,22 @@
 // @ts-check
 
-import cloudflare from "@astrojs/cloudflare";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 
-// https://astro.build/config
+// The pages are static: they load their data from /api in the browser. The Cloudflare
+// worker (src/worker.ts) and the Node server (src/node/server.ts) serve this build and
+// the API under /api (src/portal.ts).
 export default defineConfig({
-  // "ignore": the worker entry (src/worker.ts) serves /api/* and /l/* without a slash.
-  trailingSlash: "ignore",
-  output: "server",
-  // Former site-management URLs: the dashboard only shows the demo site now.
-  redirects: {
-    "/sites": "/",
-    "/dashboard/[siteId]": "/",
-  },
+  output: "static",
   site: "http://localhost:4321",
-  // The dashboard uses neither sessions nor images: no KV namespace, no Images binding.
-  session: false,
-  adapter: cloudflare({ imageService: "passthrough" }),
   vite: {
     plugins: [tailwindcss()],
+    // `pnpm dev`: the API comes from the worker (`pnpm dev:worker`, port 8787).
+    server: {
+      proxy: {
+        "/api": "http://localhost:8787",
+        "/l/": "http://localhost:8787",
+      },
+    },
   },
 });

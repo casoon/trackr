@@ -1,0 +1,30 @@
+# trackr portal with its own Postgres. Start: `docker compose up -d`, then create the
+# first admin: `docker compose exec trackr trackr admin you@example.com`.
+services:
+  trackr:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://trackr:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/trackr
+      # The address users open, e.g. https://trackr.example.com behind a TLS proxy
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: trackr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: trackr
+    volumes:
+      - trackr-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "trackr"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+volumes:
+  trackr-db:

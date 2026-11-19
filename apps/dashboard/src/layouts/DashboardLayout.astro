@@ -25,8 +25,10 @@ const { title, bare = false } = Astro.props;
           const [sitesRes, meRes] = await Promise.all([fetch('/api/sites'), fetch('/api/auth/me')]);
           const sites = sitesRes.ok ? await sitesRes.json() : [];
           const user = meRes.ok ? await meRes.json() : null;
-          if (sites.length === 0) {
-            location.href = '/login/';
+          // A fresh installation has no sites yet: its admin starts in the admin area.
+          const admin = user?.role === 'admin';
+          if (sites.length === 0 && !(admin && location.pathname.startsWith('/admin'))) {
+            location.href = admin ? '/admin/' : '/login/';
             return new Promise(() => {});
           }
           const wanted = new URLSearchParams(location.search).get('site');
@@ -408,7 +410,8 @@ const { title, bare = false } = Astro.props;
           async init() {
             const { sites, user, current } = await window.trackrSession;
             Object.assign(this, { sites, user, current, ready: true });
-            // Links between the pages keep the chosen site
+            // Links between the pages keep the chosen site (none yet on a fresh installation)
+            if (!current) return;
             for (const a of document.querySelectorAll('a[href^="/"]:not([href^="/login"])')) {
               a.search = `?site=${encodeURIComponent(current.id)}`;
             }

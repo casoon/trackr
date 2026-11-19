@@ -14,15 +14,17 @@ import stats from "./routes/stats";
 
 const app = new Hono<AppEnv>();
 
-// One store per request; a Postgres connection opens on the first query and is
-// released when the response is ready (Hyperdrive keeps the pool, not the Worker).
+// On Cloudflare one store per request; a Postgres connection opens on the first query
+// and is released when the response is ready (Hyperdrive keeps the pool, not the
+// Worker). The Node server passes one long-lived store with its own pool instead.
 app.use("*", async (c, next) => {
-  const store = openStore(c.env);
+  const shared = c.env.STORE;
+  const store = shared ?? openStore(c.env);
   c.set("store", store);
   try {
     await next();
   } finally {
-    await store.close();
+    if (!shared) await store.close();
   }
 });
 

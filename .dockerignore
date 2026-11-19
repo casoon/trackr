@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/dist-node
+**/.wrangler
+**/.astro
+.git
+todo
+todo.md
+site
+docs

@@ -1,19 +1,13 @@
-// Worker entry of the portal: /api/* and /l/* (short links) go to the trackr API,
-// everything else to Astro. The nightly cron runs the API's maintenance.
-import { handle } from "@astrojs/cloudflare/handler";
+// Worker entry of the portal on Cloudflare: static pages from the assets binding, the API
+// under /api and short links under /l (src/portal.ts). The nightly cron runs the API's
+// maintenance.
 import api, { type Bindings } from "@trackr/api";
+import { portalFetch } from "./portal";
+
+type Env = Bindings & { ASSETS: Fetcher };
 
 export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-      url.pathname = url.pathname.slice("/api".length) || "/";
-      return api.fetch(new Request(url, request), env, ctx);
-    }
-    if (url.pathname.startsWith("/l/")) {
-      return api.fetch(request, env, ctx);
-    }
-    return handle(request, env, ctx);
-  },
+  fetch: (request, env, ctx) =>
+    portalFetch(request, env, ctx, (req) => env.ASSETS.fetch(req)),
   scheduled: api.scheduled,
-} satisfies ExportedHandler<Bindings>;
+} satisfies ExportedHandler<Env>;

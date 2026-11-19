@@ -7,24 +7,43 @@
   "description": "trackr portal: dashboard (Astro) with the API under /api, one Worker",
   "scripts": {
     "dev": "astro dev",
+    "dev:worker": "astro build && wrangler dev --port 8787",
     "build": "astro build",
-    "preview": "astro preview",
+    "build:node": "astro build && rm -rf dist-node && tsup && cp -R dist dist-node/public && mkdir -p dist-node/migrations && cp -R ../../packages/store/migrations/postgres dist-node/migrations/",
+    "start": "node dist-node/server.js",
     "deploy": "astro build && wrangler deploy",
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.4.8",
+    "@casoon/trackr-store": "workspace:*",
+    "@hono/node-server": "^2.1.0",
     "@tailwindcss/vite": "^4.3.5",
     "@trackr/api": "workspace:*",
     "alpinejs": "^3.17.5",
     "astro": "^7.4.12",
+    "hono": "^4.13.19",
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261117.1",
     "@types/alpinejs": "^3.17.0",
+    "@types/node": "^24.19.2",
+    "tsup": "^9.0.0",
     "wrangler": "^4.164.0"
+  },
+  "scripts-info": {
+    "dev": "Seiten mit Hot Reload; die API kommt vom Worker (dev:worker, Port 8787)",
+    "dev:worker": "Baut die Seiten und startet den Worker lokal mit API und lokaler D1 (Port 8787)",
+    "build": "Baut die statischen Seiten nach dist/",
+    "build:node": "Baut den Node-Server samt Seiten und Postgres-Migrationen nach dist-node/",
+    "start": "Startet den Node-Server aus dist-node/ (DATABASE_URL nötig)",
+    "deploy": "Baut und deployt den Worker nach Cloudflare",
+    "cf-typegen": "Erzeugt die Typen der Worker-Bindings",
+    "db:migrate:local": "Wendet die Migrationen auf die lokale D1 an",
+    "db:migrate:remote": "Wendet die Migrationen auf die D1 in Cloudflare an",
+    "typecheck": "Prüft die TypeScript-Typen ohne Ausgabe"
   }
 }
