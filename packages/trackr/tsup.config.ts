@@ -14,7 +14,11 @@ export default defineConfig([
       "src/storage/webhook.ts",
       "src/storage/batch.ts",
       "src/server/pixel.ts",
+      "src/astro/index.ts",
+      "src/astro/endpoint.ts",
     ],
+    // Resolved by Astro and the integration's Vite plugin in the site's build
+    external: ["astro:env/server", "virtual:trackr/config"],
     format: ["esm"],
     dts: true,
     clean: true,

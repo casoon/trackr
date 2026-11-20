@@ -14,6 +14,7 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ### Added
 
+- **Astro:** Integration `@casoon/trackr/astro`: one line in `astro.config.mjs` bundles the client and adds a tracking route on the site's own domain that forwards events to a trackr portal, with the secret read from the environment. Details: [Astro integration](https://casoon.github.io/trackr/docs/guides/astro/).
 - **Server:** Forwarding mode: `createForwarder()` passes events from a server on the site's domain to a central endpoint with the visitor's IP, User-Agent and country and the site's secret; `createHandler()` accepts them when the secret's hash is in the site's `forwardSecrets`. `createSecret()` and `hashSecret()` create and hash secrets. Details: [Forwarding](https://casoon.github.io/trackr/docs/guides/forwarding/).
 - **Server:** `memorySalt()` keeps a random salt per site and day in memory; `randomSalt()` creates one.
 - **Server:** Multi-site: with `resolveSite`, the handler takes `siteId` from the body, refuses unknown sites and requests from foreign origins with `403`, and sets `siteId` on the event. The pixel takes `siteId` as a query parameter.
@@ -28,7 +29,7 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 - **API:** A nightly cron trigger runs `maintain()`; `/stats` reads days past the retention from the daily totals.
 - **API:** Accounts: `/auth/login`, `/auth/logout` and `/auth/me` with an HttpOnly session cookie; admins read every site, viewers the sites assigned to them, and everyone the public demo site. `/sites` lists the readable sites. `pnpm --filter @trackr/api user <email> [admin|viewer]` creates an account or resets its password.
 - **Dashboard:** Sign-in page (`/login/`), a site switcher for users with several sites (`?site=<id>`), sign-out and "Sign out everywhere"; without signing in it shows the public demo site, and without one it sends visitors to the sign-in page, which then offers no demo link.
-- **Dashboard:** Admin area at `/admin/`: sites with domains, retention, forwarding secrets and short links (own or random code), and accounts with role, sites and password reset; secrets and passwords are shown once. The API routes are under `/admin/`.
+- **Dashboard:** Admin area at `/admin/`: sites with domains, retention, forwarding secrets, short links (own or random code) and the line to embed the site with the Astro integration, and accounts with role, sites and password reset; secrets and passwords are shown once. The API routes are under `/admin/`.
 - **API:** Login throttle: after five failed sign-ins for an email or twenty from an IP within 15 minutes, `/auth/login` answers `429` for 15 minutes. Only hashes of the email and of the salted IP are kept (migration 0008).
 - **API:** Sessions renew while in use and end after 30 days without a visit; `/auth/logout-all` ends every session of the account.
 - **Store:** Accounts and sessions in `users`, `user_sites` and `sessions` (migration 0007, password and session token as hashes only); `listSites()`, `getUserByEmail()`, `createSession()`, `getSessionUser()`, `deleteSession()`.

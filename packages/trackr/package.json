@@ -45,6 +45,10 @@
     "./storage/batch": {
       "types": "./dist/storage/batch.d.ts",
       "import": "./dist/storage/batch.js"
+    },
+    "./astro": {
+      "types": "./dist/astro/index.d.ts",
+      "import": "./dist/astro/index.js"
     }
   },
   "files": [
@@ -67,9 +71,18 @@
     "@biomejs/biome": "^2.6.8",
     "@types/node": "^24.19.2",
     "@types/pg": "^8.23.1",
+    "astro": "^7.4.12",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"
+  },
+  "peerDependencies": {
+    "astro": ">=7.0.0"
+  },
+  "peerDependenciesMeta": {
+    "astro": {
+      "optional": true
+    }
   },
   "optionalDependencies": {
     "pg": "^8.23.1"

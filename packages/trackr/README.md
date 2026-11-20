@@ -35,7 +35,30 @@ npm install @casoon/trackr
 
 ## Quick Start
 
-### 1. Add the client script
+### Astro site with a trackr portal
+
+One line in `astro.config.mjs` adds the client script and a tracking route on the site's own
+domain, which forwards events to the portal:
+
+```js
+// astro.config.mjs
+import cloudflare from "@astrojs/cloudflare";
+import trackr from "@casoon/trackr/astro";
+
+export default defineConfig({
+  adapter: cloudflare(),
+  integrations: [
+    trackr({ siteId: "your-site-id", endpoint: "https://trackr.example.com/api/collect" }),
+  ],
+});
+```
+
+The site's forwarding secret comes from the environment (`wrangler secret put TRACKR_FORWARD_SECRET`).
+Details: [Astro integration](https://casoon.github.io/trackr/docs/guides/astro/).
+
+### Library only: your own endpoint and storage
+
+#### 1. Add the client script
 
 ```astro
 ---
@@ -47,16 +70,7 @@ npm install @casoon/trackr
 </script>
 ```
 
-Or via CDN (no build step):
-
-```html
-<script src="https://unpkg.com/@casoon/trackr"></script>
-<script>
-  trackr.init({ siteId: "your-site-id", endpoint: "https://your-api.com/collect" });
-</script>
-```
-
-### 2. Create the API endpoint
+#### 2. Create the API endpoint
 
 ```typescript
 // src/pages/api/track.ts
@@ -73,7 +87,7 @@ const handler = createHandler({
 export const POST = async ({ request }) => handler(request);
 ```
 
-### 3. Set up the database
+#### 3. Set up the database
 
 Run the bundled migration against your Postgres instance:
 

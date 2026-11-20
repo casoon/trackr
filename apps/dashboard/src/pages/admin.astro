@@ -32,6 +32,12 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
           <p class="muted small">Site id: <code x-text="site.id"></code></p>
 
           <div class="row">
+            <span class="label">Embed (Astro)</span>
+            <code class="snippet" x-text="`trackr({ siteId: &quot;${site.id}&quot;, endpoint: &quot;${location.origin}/api/collect&quot; })`"></code>
+            <span class="muted small">in <code>integrations</code> of astro.config.mjs, with a forwarding secret as <code>TRACKR_FORWARD_SECRET</code></span>
+          </div>
+
+          <div class="row">
             <span class="label">Further domains</span>
             <template x-for="d in site.domains" :key="d">
               <span class="chip"><span x-text="d"></span>
@@ -241,6 +247,7 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
     button { cursor: pointer; font-weight: 600; }
     button.danger { color: #b42318; }
     .narrow { width: 90px; }
+    .snippet { font-size: 13px; background: white; padding: 4px 8px; border-radius: 8px; user-select: all; word-break: break-all; }
     .error { color: white; background: #b42318; border-radius: 12px; padding: 10px 14px; }
     .shown { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
     .shown code { font-size: 15px; background: white; padding: 8px 12px; border-radius: 8px; user-select: all; word-break: break-all; }

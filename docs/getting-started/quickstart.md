@@ -4,6 +4,9 @@ description: From the client script to the first stored pageview, using Astro an
 order: 2
 ---
 
+This page uses the library on its own, with your own endpoint and Postgres. An Astro site
+that sends to a trackr portal needs one line instead: [Astro integration](../../guides/astro/).
+
 ## 1. Load the client
 
 Add the client once to the layout every page uses:

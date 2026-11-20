@@ -182,6 +182,8 @@ contain a user and a password, even if the server does not check it.
 Admins manage sites and accounts at `/admin/`: add and delete sites, further domains,
 retention and forwarding secrets; add accounts, set their role and sites, give them a new
 password, delete them. New secrets and passwords are shown once and stored as hashes.
+Each site shows the line that embeds it with the
+[Astro integration](https://casoon.github.io/trackr/docs/guides/astro/).
 
 ## Sites
 
