@@ -32,6 +32,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./password": "./src/password.ts"
+    "./password": "./src/password.ts",
+    "./ga4-import": "./src/ga4-import.ts"
   }
 }

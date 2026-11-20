@@ -58,4 +58,5 @@ Notifications, Unassigned).
 - trackr has no ad click IDs (`gclid`), so paid traffic needs UTM parameters.
 
 The channel is computed when the numbers are read, so it applies to older data and to
-daily totals as well.
+daily totals as well. Days imported from GA4 keep the channel GA4 computed
+([Import GA4 history](../ga4-import/)).

@@ -301,10 +301,11 @@ describe.each(setups)("store on %s", (flavor, create) => {
       bounce_rate: 50,
       avg_duration: 14,
       live: 1,
+      imported_days: 0,
     });
     expect(r.stats.timeseries).toEqual([
-      { date: "2026-11-01", visitors: 2, pageviews: 3 },
-      { date: "2026-11-02", visitors: 1, pageviews: 2 },
+      { date: "2026-11-01", visitors: 2, pageviews: 3, source: "trackr" },
+      { date: "2026-11-02", visitors: 1, pageviews: 2, source: "trackr" },
     ]);
   });
 
@@ -446,6 +447,76 @@ describe.each(setups)("store on %s", (flavor, create) => {
         .sort()
         .map((x) => JSON.parse(x)),
     );
+  });
+
+  it("adds imported GA4 days only where trackr has no data", async () => {
+    const { store, db } = setup;
+    const later = DAY2 + 100 * 86_400_000;
+    const ga4Day = (day: string, pageviews: number) => [
+      {
+        day,
+        dimension: "total",
+        value: "",
+        visitors: 10,
+        sessions: 12,
+        pageviews,
+        bounces: 3,
+        events: 2,
+        duration_sum: 600,
+        duration_count: 12,
+      },
+      { day, dimension: "page", value: "/", visitors: 10, pageviews },
+      {
+        day,
+        dimension: "channel",
+        value: "Organic Search",
+        visitors: 10,
+        sessions: 12,
+        bounces: 3,
+      },
+    ];
+    const rows = [...ga4Day("2026-10-30", 20), ...ga4Day("2026-11-01", 99)];
+    const range = { from: Date.parse("2026-10-29T00:00:00Z"), to: RANGE.to };
+    const before = await store.stats(SITE, range, later);
+
+    // trackr has data on 10-31 (/old) and 11-01: skipped; a second run replaces the first
+    await store.importDaily(SITE, "ga4", "2026-10-29", "2026-11-01", rows);
+    expect(
+      await store.importDaily(SITE, "ga4", "2026-10-29", "2026-11-01", rows),
+    ).toEqual({
+      imported: ["2026-10-30"],
+      skipped: ["2026-10-31", "2026-11-01"],
+    });
+    expect(
+      await db
+        .selectFrom("daily_stats")
+        .select("day")
+        .where("source", "=", "ga4")
+        .distinct()
+        .execute(),
+    ).toEqual([{ day: "2026-10-30" }]);
+
+    const s = await store.stats(SITE, range, later);
+    expect(s.overview).toMatchObject({
+      visitors: before.overview.visitors + 10,
+      sessions: before.overview.sessions + 12,
+      pageviews: before.overview.pageviews + 20,
+      imported_days: 1,
+    });
+    expect(s.timeseries.map((d) => [d.date, d.source])).toEqual([
+      ["2026-10-30", "ga4"],
+      ["2026-10-31", "trackr"],
+      ["2026-11-01", "trackr"],
+      ["2026-11-02", "trackr"],
+    ]);
+    expect(s.channels).toContainEqual({
+      channel: "Organic Search",
+      sessions: 12,
+      engaged_sessions: 9,
+      visitors: 10,
+    });
+    expect(s.top_pages[0]).toMatchObject({ url: "/", pageviews: 22 });
+    expect(before.overview.imported_days).toBe(0);
   });
 });
 

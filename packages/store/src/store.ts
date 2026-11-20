@@ -4,6 +4,8 @@ import {
   DAY_MS,
   type Dimension,
   dayOf,
+  type ImportRow,
+  importDaily,
   maintain,
   NOT_ENGAGED,
   type Part,
@@ -193,6 +195,17 @@ export interface TrackrStore {
   ecommerce(siteId: string, range: Range): Promise<Ecommerce>;
   /** Recomputes the daily totals of a site for a UTC day (`YYYY-MM-DD`) from raw events. */
   rollup(siteId: string, day: string): Promise<void>;
+  /**
+   * Replaces the daily totals of an import `source` (such as 'ga4') for the UTC days
+   * `fromDay` to `toDay`; days with trackr data of their own are skipped.
+   */
+  importDaily(
+    siteId: string,
+    source: string,
+    fromDay: string,
+    toDay: string,
+    rows: ImportRow[],
+  ): Promise<{ imported: string[]; skipped: string[] }>;
   /**
    * Nightly job: rolls up yesterday for every site, then rolls up and deletes raw events
    * older than the site's `retention_days`. Returns the number of deleted events.
@@ -594,6 +607,8 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
     behavior: (siteId, range) => readBehavior(db, flavor, siteId, range),
     ecommerce: (siteId, range) => readEcommerce(db, flavor, siteId, range),
     rollup: (siteId, day) => rollup(db, flavor, siteId, day),
+    importDaily: (siteId, source, fromDay, toDay, rows) =>
+      importDaily(db, flavor, siteId, source, fromDay, toDay, rows),
     maintain: (now = Date.now()) => maintain(db, flavor, now),
   };
 }
@@ -617,6 +632,8 @@ async function readStats(
   now: number,
 ) {
   // Days older than the site's retention come from daily_stats, the rest from raw events.
+  // Imported GA4 days come from daily_stats over the whole range: the import skips days
+  // with trackr data, so they never overlap.
   const site = await db
     .selectFrom("sites")
     .select(["domain", "retention_days"])
@@ -634,6 +651,13 @@ async function readStats(
   const cutoff = today0 - Number(site?.retention_days ?? 60) * DAY_MS;
 
   const parts: Part[] = [];
+  const imported = await readDaily(
+    db,
+    siteId,
+    dayOf(range.from),
+    dayOf(range.to),
+    "ga4",
+  );
   if (range.from < cutoff) {
     parts.push(
       await readDaily(
@@ -656,6 +680,12 @@ async function readStats(
     WHERE site_id = ${siteId} AND ts >= ${now - 5 * 60 * 1000} AND type = 'pageview'`.execute(
     db,
   );
+
+  const timeseries = [
+    ...parts.flatMap((p) => p.days.map((d) => ({ ...d, source: "trackr" }))),
+    ...imported.days.map((d) => ({ ...d, source: "ga4" })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  parts.push(imported);
 
   const total = (key: keyof Omit<Part, "days" | "values">) =>
     parts.reduce((n, p) => n + p[key], 0);
@@ -717,8 +747,9 @@ async function readStats(
       bounce_rate: rate(total("bounces"), sessions),
       avg_duration: avg(total("durationSum"), durationCount),
       live: Number(live.rows[0].count) || 0,
+      imported_days: imported.days.length,
     },
-    timeseries: parts.flatMap((p) => p.days),
+    timeseries,
     top_pages: top("page", 10).map((r) => ({
       url: r.value,
       visitors: r.visitors,

@@ -45,7 +45,8 @@ own): run only the `trackr` service with your `DATABASE_URL`.
 | `DEMO_SITE_ID` | A site anyone may read without signing in (optional) |
 
 `trackr migrate` applies the migrations without a restart; `trackr admin <email>` also
-gives an existing account a new password and the admin role. Without Docker:
+gives an existing account a new password and the admin role; `trackr import ga4` brings in
+a site's history from Google Analytics 4 ([guide](../docs/guides/ga4-import.md)). Without Docker:
 `pnpm --filter @trackr/dashboard build:node` puts the server, pages and migrations into
 `apps/dashboard/dist-node/`; start it with `node dist-node/server.js` (the CLI is
 `node dist-node/cli.js`).
@@ -264,10 +265,11 @@ are unique across sites.
 ```json
 {
   "overview": { "visitors": 2401, "sessions": 2950, "pageviews": 8142, "events": 310,
-                "engagement_rate": 54.8, "bounce_rate": 45.2, "avg_duration": 134, "live": 12 },
+                "engagement_rate": 54.8, "bounce_rate": 45.2, "avg_duration": 134, "live": 12,
+                "imported_days": 0 },
   "channels": [{ "channel": "Organic Search", "sessions": 1200, "engaged_sessions": 700, "visitors": 1100 }, ...],
   "events": [{ "name": "signup", "count": 40, "visitors": 38 }, ...],
-  "timeseries": [...],
+  "timeseries": [{ "date": "2026-11-01", "visitors": 80, "pageviews": 240, "source": "trackr" }, ...],
   "top_pages": [...],
   "top_countries": [...],
   "devices": { "desktop": 60, "mobile": 35, "tablet": 5 },

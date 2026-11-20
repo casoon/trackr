@@ -67,6 +67,13 @@ const apiUrl = API_URL;
         </div>
       </div>
 
+      <p
+        class="demo-note glass-frosted"
+        x-show="stats.overview?.imported_days > 0"
+        x-text="`Includes ${stats.overview?.imported_days === 1 ? '1 day' : `${stats.overview?.imported_days} days`} imported from Google Analytics 4. GA4 counts differently and withholds small numbers, so those days are approximate.`"
+      >
+      </p>
+
       <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
         <a href="/sources/" class="btn-nav">📊 Traffic Sources</a>
         <a href="/behavior/" class="btn-nav">🎯 User Behavior</a>

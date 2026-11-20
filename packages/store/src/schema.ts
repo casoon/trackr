@@ -68,7 +68,7 @@ export interface DailyStatsTable {
   site_id: string;
   /** UTC day, YYYY-MM-DD */
   day: string;
-  /** 'total' (value '') or page, referrer, country, device, browser, os, utm, event */
+  /** 'total' (value '') or page, referrer, country, device, browser, os, utm, source, event; imports also channel */
   dimension: string;
   value: string;
   /** 'trackr' for rollups of own events; imports use their own name */

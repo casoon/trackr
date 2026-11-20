@@ -108,10 +108,11 @@ describe("Analytics reads on D1", () => {
       bounce_rate: 50,
       avg_duration: 20,
       live: 0,
+      imported_days: 0,
     });
     expect(body.timeseries).toEqual([
-      { date: "2026-10-01", visitors: 1, pageviews: 2 },
-      { date: "2026-10-02", visitors: 1, pageviews: 1 },
+      { date: "2026-10-01", visitors: 1, pageviews: 2, source: "trackr" },
+      { date: "2026-10-02", visitors: 1, pageviews: 1, source: "trackr" },
     ]);
     expect(body.top_pages[0]).toEqual({
       url: "/",

@@ -174,7 +174,8 @@ export interface Part {
   durationCount: number;
   days: { date: string; visitors: number; pageviews: number }[];
   values: {
-    dimension: Dimension | "source" | "event";
+    /** 'channel' only in imports: a channel group computed by the source */
+    dimension: Dimension | "source" | "channel" | "event";
     value: string;
     visitors: number;
     sessions: number;
@@ -268,14 +269,15 @@ export async function readRaw(
   };
 }
 
-/** Counts from daily_stats for the UTC days `fromDay` to `toDay` (inclusive). */
+/** Counts from daily_stats of one source for the UTC days `fromDay` to `toDay` (inclusive). */
 export async function readDaily(
   db: Kysely<Database>,
   siteId: string,
   fromDay: string,
   toDay: string,
+  source = "trackr",
 ): Promise<Part> {
-  const where = sql`site_id = ${siteId} AND source = 'trackr' AND day >= ${fromDay} AND day <= ${toDay}`;
+  const where = sql`site_id = ${siteId} AND source = ${source} AND day >= ${fromDay} AND day <= ${toDay}`;
   const [days, values] = await Promise.all([
     sql<Row>`
       SELECT day, visitors, sessions, pageviews, bounces, events, duration_sum, duration_count
@@ -365,6 +367,88 @@ export async function rollup(
     UNION ALL
     SELECT ${siteId}, ${day}, 'event', value, 'trackr', visitors, 0, 0, 0, events, 0, 0
     FROM (${eventRows()}) e`.execute(db);
+}
+
+/** One imported daily_stats row; counts left out are 0. */
+export interface ImportRow {
+  day: string;
+  dimension: string;
+  value: string;
+  visitors?: number;
+  sessions?: number;
+  pageviews?: number;
+  bounces?: number;
+  events?: number;
+  duration_sum?: number;
+  duration_count?: number;
+}
+
+/**
+ * Replaces the daily_stats rows of an import `source` (such as 'ga4') for the UTC days
+ * `fromDay` to `toDay`. Days for which trackr has data of its own (a rollup or raw
+ * pageviews) are skipped, so own counts always win and the sources never add up.
+ */
+export async function importDaily(
+  db: Kysely<Database>,
+  flavor: Flavor,
+  siteId: string,
+  source: string,
+  fromDay: string,
+  toDay: string,
+  rows: ImportRow[],
+): Promise<{ imported: string[]; skipped: string[] }> {
+  const h = helpers(flavor);
+  const from = Date.parse(`${fromDay}T00:00:00Z`);
+  const to = Date.parse(`${toDay}T00:00:00Z`) + DAY_MS;
+  const own = await sql<{ day: string }>`
+    SELECT day FROM daily_stats
+    WHERE site_id = ${siteId} AND source = 'trackr' AND dimension = 'total'
+      AND pageviews > 0 AND day >= ${fromDay} AND day <= ${toDay}
+    UNION
+    SELECT DISTINCT ${h.day("ts")} AS day FROM events
+    WHERE site_id = ${siteId} AND type = 'pageview' AND ts >= ${from} AND ts < ${to}`.execute(
+    db,
+  );
+  const skipped = new Set(own.rows.map((r) => String(r.day)));
+  const values = rows
+    .filter((r) => r.day >= fromDay && r.day <= toDay && !skipped.has(r.day))
+    .map((r) => ({
+      visitors: 0,
+      sessions: 0,
+      pageviews: 0,
+      bounces: 0,
+      events: 0,
+      duration_sum: 0,
+      duration_count: 0,
+      ...r,
+      site_id: siteId,
+      source,
+    }));
+
+  // D1 binds at most 100 parameters per statement: 8 rows of 12 columns
+  const chunk = flavor === "postgres" ? 1000 : 8;
+  const write = async (tx: Kysely<Database>) => {
+    await tx
+      .deleteFrom("daily_stats")
+      .where("site_id", "=", siteId)
+      .where("source", "=", source)
+      .where("day", ">=", fromDay)
+      .where("day", "<=", toDay)
+      .execute();
+    for (let i = 0; i < values.length; i += chunk) {
+      await tx
+        .insertInto("daily_stats")
+        .values(values.slice(i, i + chunk))
+        .execute();
+    }
+  };
+  if (flavor === "postgres") await db.transaction().execute(write);
+  else await write(db);
+
+  const imported = [
+    ...new Set(values.filter((r) => r.dimension === "total").map((r) => r.day)),
+  ].sort();
+  return { imported, skipped: [...skipped].sort() };
 }
 
 /**
