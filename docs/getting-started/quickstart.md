@@ -22,7 +22,8 @@ Add the client once to the layout every page uses:
 ```
 
 `init()` sends a pageview right away and again on every `pushState`, `replaceState`,
-`popstate` and `hashchange`. Pass `debug: true` to log each event to the console.
+`popstate` and `hashchange`. When a page is hidden or left, it sends an `engagement` event
+with the seconds the page was visible. Pass `debug: true` to log each event to the console.
 
 Custom events:
 

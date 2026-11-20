@@ -35,8 +35,9 @@ const apiUrl = API_URL;
     <div x-show="!loading" class="animate-fade-in-up">
       <div class="metrics-grid stagger-children">
         <div class="metric-card glass-frosted">
-          <div class="metric-label">Visitors</div>
+          <div class="metric-label">Users</div>
           <div class="metric-value" x-text="formatNumber(stats.overview?.visitors || 0)"></div>
+          <div class="metric-change">Sum of daily users</div>
           <div class="metric-change live-badge">
             <span class="live-dot"></span>
             <span x-text="stats.overview?.live || 0"></span> online now
@@ -44,18 +45,25 @@ const apiUrl = API_URL;
         </div>
 
         <div class="metric-card glass-frosted">
-          <div class="metric-label">Pageviews</div>
+          <div class="metric-label">Sessions</div>
+          <div class="metric-value" x-text="formatNumber(stats.overview?.sessions || 0)"></div>
+        </div>
+
+        <div class="metric-card glass-frosted">
+          <div class="metric-label">Views</div>
           <div class="metric-value" x-text="formatNumber(stats.overview?.pageviews || 0)"></div>
         </div>
 
         <div class="metric-card glass-frosted">
-          <div class="metric-label">Bounce Rate</div>
-          <div class="metric-value" x-text="`${stats.overview?.bounce_rate || 0}%`"></div>
+          <div class="metric-label">Engagement Rate</div>
+          <div class="metric-value" x-text="`${stats.overview?.engagement_rate || 0}%`"></div>
+          <div class="metric-change" x-text="`Bounce rate ${stats.overview?.bounce_rate || 0}%`"></div>
         </div>
 
         <div class="metric-card glass-frosted">
-          <div class="metric-label">Avg. Time</div>
+          <div class="metric-label">Avg. Engagement Time</div>
           <div class="metric-value" x-text="formatTime(stats.overview?.avg_duration || 0)"></div>
+          <div class="metric-change">Per session</div>
         </div>
       </div>
 
@@ -66,7 +74,7 @@ const apiUrl = API_URL;
       </div>
 
       <div class="chart-card glass-frosted">
-        <div class="chart-header">Visitors Trend</div>
+        <div class="chart-header">Users per Day</div>
         <canvas id="visitorsChart" style="max-height: 300px;"></canvas>
       </div>
 
@@ -75,7 +83,7 @@ const apiUrl = API_URL;
           <div class="data-card-title">Top Pages</div>
           <table>
             <thead>
-              <tr><th>Page</th><th style="text-align: right;">Visitors</th></tr>
+              <tr><th>Page</th><th style="text-align: right;">Users</th></tr>
             </thead>
             <tbody>
               <template x-for="page in stats.top_pages?.slice(0, 8) || []" :key="page.url">
@@ -92,7 +100,7 @@ const apiUrl = API_URL;
           <div class="data-card-title">Top Countries</div>
           <table>
             <thead>
-              <tr><th>Country</th><th style="text-align: right;">Visitors</th></tr>
+              <tr><th>Country</th><th style="text-align: right;">Users</th></tr>
             </thead>
             <tbody>
               <template x-for="c in stats.countries?.slice(0, 8) || []" :key="c.country">
@@ -109,7 +117,7 @@ const apiUrl = API_URL;
           <div class="data-card-title">Browsers</div>
           <table>
             <thead>
-              <tr><th>Browser</th><th style="text-align: right;">Visitors</th></tr>
+              <tr><th>Browser</th><th style="text-align: right;">Users</th></tr>
             </thead>
             <tbody>
               <template x-for="b in stats.browsers?.slice(0, 8) || []" :key="b.browser">
@@ -126,7 +134,7 @@ const apiUrl = API_URL;
           <div class="data-card-title">Operating Systems</div>
           <table>
             <thead>
-              <tr><th>OS</th><th style="text-align: right;">Visitors</th></tr>
+              <tr><th>OS</th><th style="text-align: right;">Users</th></tr>
             </thead>
             <tbody>
               <template x-for="o in stats.os?.slice(0, 8) || []" :key="o.os">
@@ -204,7 +212,7 @@ const apiUrl = API_URL;
             data: {
               labels: this.stats.timeseries?.map(d => d.date) || [],
               datasets: [{
-                label: 'Visitors',
+                label: 'Users',
                 data: this.stats.timeseries?.map(d => d.visitors) || [],
                 borderColor: '#667eea',
                 backgroundColor: 'rgba(102, 126, 234, 0.1)',

@@ -26,6 +26,7 @@
     "migrate:postgres": "Wendet die Postgres-Migrationen auf DATABASE_URL an"
   },
   "dependencies": {
+    "@casoon/trackr": "workspace:*",
     "kysely": "^0.29.9",
     "kysely-d1": "^0.4.0",
     "pg": "^8.23.1"

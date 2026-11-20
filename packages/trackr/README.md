@@ -96,6 +96,7 @@ psql "$DATABASE_URL" -f node_modules/@casoon/trackr/migrations/001_create_trackr
 ```
 
 This creates the `trackr_events` table with all required columns and indexes. See [Production Setup](#production-setup) for details.
+Existing tables from an earlier version also need `migrations/002_engagement_events.sql`.
 
 ## Custom Events
 

@@ -45,6 +45,33 @@ const apiUrl = API_URL;
 
       <!-- Referrer Analysis -->
       <div class="data-grid">
+        <!-- Default channel groups, per session from its first pageview -->
+        <div class="data-card glass-frosted">
+          <div class="card-header">
+            <h3>Channels</h3>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Channel</th>
+                <th style="text-align: right;">Sessions</th>
+                <th style="text-align: right;">Engaged</th>
+                <th style="text-align: right;">Users</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="c in stats.channels || []" :key="c.channel">
+                <tr>
+                  <td x-text="c.channel"></td>
+                  <td class="table-number" x-text="formatNumber(c.sessions)"></td>
+                  <td class="table-number" x-text="formatNumber(c.engaged_sessions)"></td>
+                  <td class="table-number" x-text="formatNumber(c.visitors)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+
         <!-- Referrer Sources -->
         <div class="data-card glass-frosted">
           <div class="card-header">

@@ -65,14 +65,21 @@ describe("Analytics reads on D1", () => {
       {
         referrer: "https://github.com/",
         utm: { source: "github", medium: "readme", campaign: "launch" },
-        props: { engagement_seconds: 30 },
       },
       chrome,
     );
+    // Visible seconds, sent by the client when a page is hidden
+    await pageview(
+      "https://trackr.casoon.de/",
+      T0 + 500,
+      { type: "engagement", props: { seconds: 30 } },
+      chrome,
+    );
+    await pageview("https://trackr.casoon.de/docs", T0 + 1000, {}, chrome);
     await pageview(
       "https://trackr.casoon.de/docs",
-      T0 + 1000,
-      { props: { engagement_seconds: 10 } },
+      T0 + 1500,
+      { type: "engagement", props: { seconds: 10 } },
       chrome,
     );
     await pageview(
@@ -90,10 +97,14 @@ describe("Analytics reads on D1", () => {
     const body = await res.json();
 
     // The first two pageviews share a daily session ID: one visitor, one session of
-    // two pages. The third is on the next day (new salt): a second visitor, a bounce.
+    // two pages and 40 seconds (engaged). The third is on the next day (new salt): a
+    // second visitor, a bounce.
     expect(body.overview).toEqual({
       visitors: 2,
+      sessions: 2,
       pageviews: 3,
+      events: 0,
+      engagement_rate: 50,
       bounce_rate: 50,
       avg_duration: 20,
       live: 0,
@@ -106,8 +117,13 @@ describe("Analytics reads on D1", () => {
       url: "/",
       visitors: 2,
       pageviews: 2,
-      avg_duration: 30,
+      avg_duration: 15,
     });
+    // The referrer is sent as a URL here; the client sends the host
+    expect(body.channels).toEqual([
+      { channel: "Direct", sessions: 1, engaged_sessions: 0, visitors: 1 },
+      { channel: "Unassigned", sessions: 1, engaged_sessions: 1, visitors: 1 },
+    ]);
     expect(body.countries).toEqual([{ country: "DE", visitors: 1 }]);
     expect(body.devices).toEqual([
       { device: "desktop", visitors: 1 },
@@ -143,33 +159,26 @@ describe("Analytics reads on D1", () => {
   });
 
   it("GET /behavior returns entry/exit pages, flow and engagement", async () => {
-    // One "session" in the API's model = events with the same ts
+    // Sessions: one visitor's pageviews with gaps of at most 30 minutes
     const db = getTestDb();
     const insert = (
+      type: string,
       url: string,
       ts: number,
       props: object,
-      createdAt: string,
+      session: string,
     ) =>
       db
         .prepare(
-          "INSERT INTO events (site_id, type, url, props, ts, created_at) VALUES (?, 'pageview', ?, ?, ?, ?)",
+          "INSERT INTO events (site_id, type, url, props, ts, session_id) VALUES (?, ?, ?, ?, ?, ?)",
         )
-        .bind(DEMO_SITE_ID, url, JSON.stringify(props), ts, createdAt);
+        .bind(DEMO_SITE_ID, type, url, JSON.stringify(props), ts, session);
     await db.batch([
-      insert(
-        "/",
-        T0,
-        { scroll_depth: 80, engagement_time: 40 },
-        "2026-10-01T12:00:00.000Z",
-      ),
-      insert(
-        "/docs",
-        T0,
-        { scroll_depth: 50, engagement_time: 20 },
-        "2026-10-01T12:00:05.000Z",
-      ),
-      insert("/", T0 + 1, {}, "2026-10-01T12:01:00.000Z"),
+      insert("pageview", "/", T0, { scroll_depth: 80 }, "a"),
+      insert("engagement", "/", T0 + 30_000, { seconds: 40 }, "a"),
+      insert("pageview", "/docs", T0 + 60_000, { scroll_depth: 50 }, "a"),
+      insert("engagement", "/docs", T0 + 80_000, { seconds: 20 }, "a"),
+      insert("pageview", "/", T0 + 1, {}, "b"),
     ]);
 
     const res = await get(`/behavior/${DEMO_SITE_ID}${range}`);
@@ -184,13 +193,8 @@ describe("Analytics reads on D1", () => {
       exits: 1,
       exit_rate: 50,
     });
-    expect(body.page_flow).toEqual([
-      {
-        from: "/",
-        to: "/docs",
-        count: 1,
-      },
-    ]);
+    expect(body.page_flow).toEqual([{ from: "/", to: "/docs", count: 1 }]);
+    // Seconds per session: (60 + 0) / 2
     expect(body.engagement).toEqual({
       avg_scroll_depth: 65,
       avg_engagement_time: 30,

@@ -97,6 +97,9 @@ importers:
 
   packages/store:
     dependencies:
+      '@casoon/trackr':
+        specifier: workspace:*
+        version: link:../trackr
       kysely:
         specifier: ^0.29.9
         version: 0.29.9

@@ -1,5 +1,6 @@
 export interface TrackrEvent {
-  type: "pageview" | "event";
+  /** `engagement`: seconds a page was visible (`props.seconds`), sent when it is hidden. */
+  type: "pageview" | "event" | "engagement";
   name?: string;
   url: string;
   referrer?: string;
@@ -31,7 +32,7 @@ export interface StorageAdapter {
 export interface QueryOptions {
   from?: Date;
   to?: Date;
-  type?: "pageview" | "event";
+  type?: "pageview" | "event" | "engagement";
   limit?: number;
 }
 

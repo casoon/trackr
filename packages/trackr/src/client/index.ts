@@ -1,6 +1,9 @@
 import type { TrackrConfig } from "../types.js";
 
 let config: TrackrConfig | null = null;
+// Engagement: the page being measured and since when it is visible (0 = hidden)
+let page = "";
+let visibleSince = 0;
 
 export function init(options: TrackrConfig): void {
   config = options;
@@ -16,6 +19,12 @@ export function init(options: TrackrConfig): void {
     // pushState / replaceState: history-based SPAs (React Router, Next.js, etc.)
     patchHistoryMethod("pushState");
     patchHistoryMethod("replaceState");
+
+    // Hidden (tab switch, close): report the visible time; visible again: count on
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) sendEngagement();
+      else visibleSince = Date.now();
+    });
   }
 }
 
@@ -48,14 +57,31 @@ export function track(
   });
 }
 
+/** Sends the seconds the current page was visible since the last report. */
+function sendEngagement(): void {
+  const seconds = Math.round((Date.now() - visibleSince) / 1000);
+  if (visibleSince && seconds > 0) {
+    sendEvent({
+      type: "engagement",
+      url: page,
+      props: { seconds: Math.min(seconds, 1800) },
+      ts: Date.now(),
+    });
+  }
+  visibleSince = 0;
+}
+
 function trackPageview(): void {
   if (!config) return;
 
+  sendEngagement();
+  page = getPath();
+  visibleSince = document.hidden ? 0 : Date.now();
   const utm = getUtmParams();
 
   sendEvent({
     type: "pageview",
-    url: getPath(),
+    url: page,
     referrer: document.referrer
       ? new URL(document.referrer).hostname
       : undefined,

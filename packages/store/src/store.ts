@@ -1,13 +1,17 @@
+import { channelGroup } from "@casoon/trackr/server";
 import { type Kysely, type RawBuilder, sql } from "kysely";
 import {
   DAY_MS,
   type Dimension,
   dayOf,
   maintain,
+  NOT_ENGAGED,
   type Part,
   readDaily,
   readRaw,
   rollup,
+  sessionCtes,
+  splitSource,
   splitUtm,
 } from "./daily.js";
 import { type Flavor, helpers } from "./dialect.js";
@@ -65,7 +69,7 @@ export interface SecretSummary {
 
 export interface NewEvent {
   site_id: string;
-  type: "pageview" | "event";
+  type: "pageview" | "event" | "engagement";
   name?: string | null;
   url: string;
   referrer?: string | null;
@@ -615,9 +619,17 @@ async function readStats(
   // Days older than the site's retention come from daily_stats, the rest from raw events.
   const site = await db
     .selectFrom("sites")
-    .select("retention_days")
+    .select(["domain", "retention_days"])
     .where("id", "=", siteId)
     .executeTakeFirst();
+  const domains = await db
+    .selectFrom("site_domains")
+    .select("domain")
+    .where("site_id", "=", siteId)
+    .execute();
+  const ownHosts = [site?.domain, ...domains.map((d) => d.domain)].filter(
+    (d): d is string => Boolean(d),
+  );
   const today0 = now - (now % DAY_MS);
   const cutoff = today0 - Number(site?.retention_days ?? 60) * DAY_MS;
 
@@ -650,38 +662,40 @@ async function readStats(
   const sessions = total("sessions");
   const durationCount = total("durationCount");
 
-  // Values per dimension, summed over the parts
-  const merged = new Map<
-    string,
-    {
-      visitors: number;
-      pageviews: number;
-      durationSum: number;
-      durationCount: number;
-    }
-  >();
+  // Values per dimension, summed over the parts; sources become channel groups
+  type Sums = Omit<Part["values"][number], "dimension" | "value">;
+  const merged = new Map<string, Sums>();
+  const add = (key: string, v: Sums) => {
+    const m = merged.get(key) ?? {
+      visitors: 0,
+      sessions: 0,
+      pageviews: 0,
+      bounces: 0,
+      events: 0,
+      durationSum: 0,
+      durationCount: 0,
+    };
+    for (const k of Object.keys(m) as (keyof Sums)[]) m[k] += v[k];
+    merged.set(key, m);
+  };
   for (const part of parts) {
-    for (const v of part.values) {
-      const key = `${v.dimension}\n${v.value}`;
-      const m = merged.get(key) ?? {
-        visitors: 0,
-        pageviews: 0,
-        durationSum: 0,
-        durationCount: 0,
-      };
-      m.visitors += v.visitors;
-      m.pageviews += v.pageviews;
-      m.durationSum += v.durationSum;
-      m.durationCount += v.durationCount;
-      merged.set(key, m);
+    for (const { dimension, value, ...v } of part.values) {
+      add(
+        dimension === "source"
+          ? `channel\n${channelGroup(splitSource(value), ownHosts)}`
+          : `${dimension}\n${value}`,
+        v,
+      );
     }
   }
-  const top = (dimension: Dimension, limit?: number) =>
+  const top = (dimension: Dimension | "channel" | "event", limit?: number) =>
     [...merged.entries()]
       .filter(([key]) => key.startsWith(`${dimension}\n`))
       .map(([key, m]) => ({ value: key.slice(dimension.length + 1), ...m }))
       .sort(
         (a, b) =>
+          b.sessions - a.sessions ||
+          b.events - a.events ||
           b.visitors - a.visitors ||
           b.pageviews - a.pageviews ||
           a.value.localeCompare(b.value),
@@ -690,14 +704,17 @@ async function readStats(
   const avg = (sum: number, count: number) =>
     count > 0 ? Math.round(sum / count) : 0;
 
+  const rate = (part: number, whole: number) =>
+    whole > 0 ? Number(((part / whole) * 100).toFixed(1)) : 0;
+
   return {
     overview: {
       visitors: total("visitors"),
+      sessions,
       pageviews: total("pageviews"),
-      bounce_rate:
-        sessions > 0
-          ? Number(((total("bounces") / sessions) * 100).toFixed(1))
-          : 0,
+      events: total("events"),
+      engagement_rate: rate(sessions - total("bounces"), sessions),
+      bounce_rate: rate(total("bounces"), sessions),
       avg_duration: avg(total("durationSum"), durationCount),
       live: Number(live.rows[0].count) || 0,
     },
@@ -725,6 +742,17 @@ async function readStats(
       source: r.value,
       visitors: r.visitors,
     })),
+    channels: top("channel").map((r) => ({
+      channel: r.value,
+      sessions: r.sessions,
+      engaged_sessions: r.sessions - r.bounces,
+      visitors: r.visitors,
+    })),
+    events: top("event", 20).map((r) => ({
+      name: r.value,
+      count: r.events,
+      visitors: r.visitors,
+    })),
     utm_campaigns: top("utm", 10).map((r) => ({
       ...splitUtm(r.value),
       visitors: r.visitors,
@@ -740,8 +768,20 @@ async function readBehavior(
   range: Range,
 ) {
   const h = helpers(flavor);
-  const where = inRange(siteId, range);
+  const ctes = sessionCtes(
+    h,
+    siteId,
+    sql`ts >= ${range.from} AND ts <= ${range.to}`,
+  );
   const scroll = h.jsonNumber("props", "scroll_depth");
+  // First and last pageview of each session
+  const ends = sql`
+    ends AS (
+      SELECT vk, sn, url,
+        ROW_NUMBER() OVER (PARTITION BY vk, sn ORDER BY ts, id) AS first_rn,
+        ROW_NUMBER() OVER (PARTITION BY vk, sn ORDER BY ts DESC, id DESC) AS last_rn
+      FROM pv
+    )`;
 
   const [
     entryPages,
@@ -754,91 +794,70 @@ async function readBehavior(
     all(
       db,
       sql`
-      WITH first_pageviews AS (
-        SELECT url, ts
-        FROM (
-          SELECT url, ts, ROW_NUMBER() OVER (PARTITION BY ts ORDER BY created_at, id) as rn
-          FROM events
-          WHERE ${where} AND type = 'pageview'
-        ) ranked
-        WHERE rn = 1
-      )
-      SELECT url, COUNT(*) as entries, COUNT(*) * 100.0 / SUM(COUNT(*)) OVER () as entry_rate
-      FROM first_pageviews
+      WITH ${ctes}, ${ends}
+      SELECT url, COUNT(*) AS entries, COUNT(*) * 100.0 / SUM(COUNT(*)) OVER () AS entry_rate
+      FROM ends WHERE first_rn = 1
       GROUP BY url
-      ORDER BY entries DESC
+      ORDER BY entries DESC, url
       LIMIT 10`,
     ),
     all(
       db,
       sql`
-      WITH last_pageviews AS (
-        SELECT url, ts
-        FROM (
-          SELECT url, ts, ROW_NUMBER() OVER (PARTITION BY ts ORDER BY created_at DESC, id DESC) as rn
-          FROM events
-          WHERE ${where} AND type = 'pageview'
-        ) ranked
-        WHERE rn = 1
-      )
-      SELECT url, COUNT(*) as exits, COUNT(*) * 100.0 / SUM(COUNT(*)) OVER () as exit_rate
-      FROM last_pageviews
+      WITH ${ctes}, ${ends}
+      SELECT url, COUNT(*) AS exits, COUNT(*) * 100.0 / SUM(COUNT(*)) OVER () AS exit_rate
+      FROM ends WHERE last_rn = 1
       GROUP BY url
-      ORDER BY exits DESC
+      ORDER BY exits DESC, url
       LIMIT 10`,
     ),
     all(
       db,
       sql`
-      WITH page_sequences AS (
-        SELECT url as from_page, LEAD(url) OVER (PARTITION BY ts ORDER BY created_at, id) as to_page
-        FROM events
-        WHERE ${where} AND type = 'pageview'
+      WITH ${ctes}, steps AS (
+        SELECT url AS from_page, LEAD(url) OVER (PARTITION BY vk, sn ORDER BY ts, id) AS to_page
+        FROM pv
       )
-      SELECT from_page, to_page, COUNT(*) as flow_count
-      FROM page_sequences
+      SELECT from_page, to_page, COUNT(*) AS flow_count
+      FROM steps
       WHERE to_page IS NOT NULL
       GROUP BY from_page, to_page
-      ORDER BY flow_count DESC
+      ORDER BY flow_count DESC, from_page, to_page
       LIMIT 20`,
     ),
     all(
       db,
       sql`
-      SELECT name as event_name, COUNT(*) as event_count, COUNT(DISTINCT ts) as unique_triggers
-      FROM events
-      WHERE ${where} AND type = 'custom' AND name IS NOT NULL
+      WITH ${ctes}
+      SELECT name AS event_name, COUNT(*) AS event_count, COUNT(DISTINCT vk) AS unique_triggers
+      FROM numbered
+      WHERE type = 'event' AND name IS NOT NULL
       GROUP BY name
-      ORDER BY event_count DESC
+      ORDER BY event_count DESC, name
       LIMIT 10`,
     ),
     all(
       db,
       sql`
+      WITH ${ctes}
       SELECT
-        ROUND(AVG(${scroll})) as avg_scroll_depth,
-        ROUND(AVG(${h.jsonNumber("props", "engagement_time")})) as avg_engagement_time,
-        COUNT(DISTINCT CASE WHEN ${scroll} >= 75 THEN ts END) as deep_scrolls
-      FROM events
-      WHERE ${where} AND type = 'pageview'`,
+        (SELECT ROUND(AVG(${scroll})) FROM pv) AS avg_scroll_depth,
+        (SELECT ROUND(AVG(seconds)) FROM sess) AS avg_engagement_time,
+        (SELECT COUNT(*) FROM pv WHERE ${scroll} >= 75) AS deep_scrolls`,
     ),
     all(
       db,
       sql`
-      WITH session_pages AS (
-        SELECT url, ts, COUNT(*) OVER (PARTITION BY ts) as page_count
-        FROM events
-        WHERE ${where} AND type = 'pageview'
-      )
-      SELECT
-        url,
-        COUNT(*) as total_sessions,
-        COUNT(CASE WHEN page_count = 1 THEN 1 END) as bounced_sessions,
-        ROUND(COUNT(CASE WHEN page_count = 1 THEN 1 END) * 100.0 / COUNT(*), 1) as bounce_rate
-      FROM session_pages
-      GROUP BY url
+      WITH ${ctes}, ${ends}
+      SELECT e.url,
+        COUNT(*) AS total_sessions,
+        SUM(CASE WHEN ${NOT_ENGAGED} THEN 1 ELSE 0 END) AS bounced_sessions,
+        ROUND(SUM(CASE WHEN ${NOT_ENGAGED} THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) AS bounce_rate
+      FROM ends e JOIN sess s ON s.vk = e.vk AND s.sn = e.sn
+      WHERE e.first_rn = 1
+      GROUP BY e.url
       HAVING COUNT(*) >= 10
-      ORDER BY bounce_rate DESC
+      ORDER BY bounce_rate DESC, e.url
       LIMIT 10`,
     ),
   ]);

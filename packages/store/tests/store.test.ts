@@ -64,7 +64,6 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
       country: "DE",
       device: { type: "desktop", browser: "Firefox", os: "Linux" },
       utm: { source: "newsletter", medium: "email", campaign: "nov" },
-      engagement_seconds: 30,
       scroll_depth: 80,
     },
     "google.com",
@@ -73,10 +72,27 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
   await pv(
     "/pricing",
     DAY1,
-    { country: "DE", engagement_seconds: 11.7, scroll_depth: 40 },
+    { country: "DE", scroll_depth: 40 },
     "google.com",
     "aaaaaaaaaaaaaaaa",
   );
+  // Visible seconds per page, reported when the page is hidden
+  const engagement = (
+    url: string,
+    ts: number,
+    seconds: number,
+    session_id: string,
+  ) =>
+    store.insertEvent({
+      site_id: SITE,
+      type: "engagement",
+      url,
+      ts,
+      props: { seconds },
+      session_id,
+    });
+  await engagement("/", DAY1 + 5000, 30, "aaaaaaaaaaaaaaaa");
+  await engagement("/pricing", DAY1 + 9000, 12, "aaaaaaaaaaaaaaaa");
   // Visit B (DAY1 + 1 s): one page, mobile, no session ID (counts as its own visitor)
   await pv("/", DAY1 + 1000, {
     country: "AT",
@@ -89,6 +105,12 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
     DAY2 - 2 * 3_600_000,
     { device: { type: "desktop", browser: "Chrome", os: "macOS" } },
     undefined,
+    "cccccccccccccccc",
+  );
+  await engagement(
+    "/blog",
+    DAY2 - 2 * 3_600_000 + 20_000,
+    15,
     "cccccccccccccccc",
   );
   await pv(
@@ -195,7 +217,7 @@ async function postgresSetup(url: string): Promise<Setup> {
       pool: new pg.Pool({ connectionString: url, max: 4 }),
     }),
   });
-  await sql`DROP TABLE IF EXISTS sessions, user_sites, users, ecommerce_events, links, events, daily_stats, site_secrets, site_domains, sites, salts, trackr_migrations`.execute(
+  await sql`DROP TABLE IF EXISTS login_failures, sessions, user_sites, users, ecommerce_events, links, events, daily_stats, site_secrets, site_domains, sites, salts, trackr_migrations`.execute(
     db,
   );
   await migrate(db, "postgres");
@@ -268,12 +290,16 @@ describe.each(setups)("store on %s", (flavor, create) => {
   });
 
   it("aggregates the overview", () => {
-    // Sessions: A (2 pages), B (1), C (1), C again after two hours (1) → 3 of 4 bounce
+    // Sessions: A (2 pages, an event, 42 s), B (1 page), C (1 page, 15 s), C again after
+    // two hours (1 page) → A and C engaged, B and C's second visit bounce
     expect(r.stats.overview).toEqual({
       visitors: 3,
+      sessions: 4,
       pageviews: 5,
-      bounce_rate: 75,
-      avg_duration: 21,
+      events: 2,
+      engagement_rate: 50,
+      bounce_rate: 50,
+      avg_duration: 14,
       live: 1,
     });
     expect(r.stats.timeseries).toEqual([
@@ -287,8 +313,17 @@ describe.each(setups)("store on %s", (flavor, create) => {
       url: "/",
       visitors: 2,
       pageviews: 2,
-      avg_duration: 30,
+      avg_duration: 15,
     });
+    // Channel of each session from its first pageview: A came with utm_medium=email
+    expect(r.stats.channels).toEqual([
+      { channel: "Direct", sessions: 3, engaged_sessions: 1, visitors: 2 },
+      { channel: "Email", sessions: 1, engaged_sessions: 1, visitors: 1 },
+    ]);
+    expect(r.stats.events).toEqual([
+      { name: "link_click", count: 1, visitors: 1 },
+      { name: "signup", count: 1, visitors: 1 },
+    ]);
     expect(r.stats.countries).toEqual(
       expect.arrayContaining([
         { country: "DE", visitors: 1 },
@@ -321,15 +356,24 @@ describe.each(setups)("store on %s", (flavor, create) => {
     expect(r.behavior.page_flow).toEqual([
       { from: "/", to: "/pricing", count: 1 },
     ]);
-    // Behaviour still groups visits by timestamp (→ todo 12)
-    expect(r.behavior.entry_pages).toContainEqual({
-      url: "/",
-      entries: 2,
-      entry_rate: 50,
-    });
+    // Per session: A and B enter on /, both visits of C on /blog
+    expect(r.behavior.entry_pages).toEqual([
+      { url: "/", entries: 2, entry_rate: 50 },
+      { url: "/blog", entries: 2, entry_rate: 50 },
+    ]);
+    expect(r.behavior.exit_pages).toEqual([
+      { url: "/blog", exits: 2, exit_rate: 50 },
+      { url: "/", exits: 1, exit_rate: 25 },
+      { url: "/pricing", exits: 1, exit_rate: 25 },
+    ]);
+    expect(r.behavior.custom_events).toEqual([
+      { name: "link_click", count: 1, unique: 1 },
+      { name: "signup", count: 1, unique: 1 },
+    ]);
+    // Seconds per session: (42 + 0 + 15 + 0) / 4
     expect(r.behavior.engagement).toEqual({
       avg_scroll_depth: 60,
-      avg_engagement_time: 0,
+      avg_engagement_time: 14,
       deep_scrolls: 1,
     });
   });
@@ -367,12 +411,12 @@ describe.each(setups)("store on %s", (flavor, create) => {
 
     // 61 days after DAY1: DAY1 comes from daily totals, DAY2 still from raw events
     const mixed = DAY1 + 61 * 86_400_000;
-    expect(await store.maintain(mixed)).toBe(6);
+    expect(await store.maintain(mixed)).toBe(8);
     expect(await store.stats(SITE, RANGE, mixed)).toEqual(live0);
 
     // 100 days later: DAY1 and DAY2 are past the 60-day retention
     const later = DAY2 + 100 * 86_400_000;
-    expect(await store.maintain(later)).toBe(3);
+    expect(await store.maintain(later)).toBe(4);
     expect(await db.selectFrom("events").select("id").execute()).toHaveLength(
       0,
     );

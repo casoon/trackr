@@ -27,7 +27,9 @@ export interface ValidateOptions {
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_AHEAD_MS = 5 * 60 * 1000;
 
-const ALLOWED_TYPES = new Set(["pageview", "event"]);
+const ALLOWED_TYPES = new Set(["pageview", "event", "engagement"]);
+/** Seconds one engagement event may report (the session gap). */
+const MAX_ENGAGEMENT_SECONDS = 1800;
 const MAX_PROP_KEYS = 50;
 const MAX_STRING_LENGTH = 512;
 const MAX_URL_LENGTH = 2048;
@@ -167,6 +169,20 @@ export function validateEvent(
           }
         }
       }
+    }
+  }
+
+  if (b.type === "engagement") {
+    const seconds = (b.props as Record<string, unknown> | undefined)?.seconds;
+    if (
+      !Number.isInteger(seconds) ||
+      (seconds as number) < 1 ||
+      (seconds as number) > MAX_ENGAGEMENT_SECONDS
+    ) {
+      errors.push({
+        field: "props.seconds",
+        message: `Integer from 1 to ${MAX_ENGAGEMENT_SECONDS}`,
+      });
     }
   }
 

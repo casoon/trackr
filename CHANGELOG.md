@@ -8,6 +8,8 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 ### Breaking
 
 - **API:** `/collect` and `/pixel.gif` run the library's handlers: browser requests need an `Origin` on one of the site's domains, servers need forwarding mode with a secret. Responses and error bodies are the library's (`OK`, `{ error: "Invalid event", details }`). Pageview URLs are stored as path and query; migration 0006 converts stored absolute URLs.
+- **API:** A bounce is now a session that is not engaged (2+ pageviews, a custom event or more than 10 visible seconds), as in GA4, and sessions count all events of a visitor; `avg_duration` is visible seconds per session (per pageview for a page). Migration 0009 widens `events.type` and recomputes daily totals with these rules from then on. Details: [trackr and GA4 metrics](https://casoon.github.io/trackr/docs/guides/ga4-metrics/).
+- **Client:** `init()` also sends an `engagement` event with the seconds a page was visible when it is hidden or left. The handler accepts the new type; a `trackr_events` table from an earlier version needs `migrations/002_engagement_events.sql`, custom storage adapters receive events of type `engagement`, and the GA4 adapter does not forward them.
 - **Server:** The session ID needs a salt provider (`salt` in `createHandler()` and `createPixelHandler()`); without one, events carry no session ID. The hash now covers a secret daily salt, the site, the IP and the User-Agent, so it can no longer be traced back to an IP by trying all addresses. Details: [Privacy](https://casoon.github.io/trackr/docs/guides/privacy/).
 - **Server:** `createSessionId()` takes `{ ip, ua, salt, siteId, anonymizeIp }` instead of `(ip, ua, date)`.
 - **Server:** The handler refuses events whose `ts` is not within the last 24 hours, unknown `type` values, overlong fields and nested `props` with `400` and a JSON body listing the fields.
@@ -15,6 +17,9 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 ### Added
 
 - **Astro:** Integration `@casoon/trackr/astro`: one line in `astro.config.mjs` bundles the client and adds a tracking route on the site's own domain that forwards events to a trackr portal, with the secret read from the environment. Details: [Astro integration](https://casoon.github.io/trackr/docs/guides/astro/).
+- **Server:** `channelGroup()` assigns GA4's default channel groups from a referrer host and UTM parameters.
+- **API:** `/stats` returns `sessions`, `events` and `engagement_rate` in `overview`, `channels` (sessions, engaged sessions and users per channel group) and `events` (custom events by name). Details: [trackr and GA4 metrics](https://casoon.github.io/trackr/docs/guides/ga4-metrics/).
+- **Dashboard:** The overview uses GA4's terms (users, sessions, views, engagement rate, average engagement time); the traffic sources page lists channel groups.
 - **Server:** Forwarding mode: `createForwarder()` passes events from a server on the site's domain to a central endpoint with the visitor's IP, User-Agent and country and the site's secret; `createHandler()` accepts them when the secret's hash is in the site's `forwardSecrets`. `createSecret()` and `hashSecret()` create and hash secrets. Details: [Forwarding](https://casoon.github.io/trackr/docs/guides/forwarding/).
 - **Server:** `memorySalt()` keeps a random salt per site and day in memory; `randomSalt()` creates one.
 - **Server:** Multi-site: with `resolveSite`, the handler takes `siteId` from the body, refuses unknown sites and requests from foreign origins with `403`, and sets `siteId` on the event. The pixel takes `siteId` as a query parameter.
@@ -56,6 +61,7 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ### Fixed
 
+- **API:** `/behavior` groups entry and exit pages, page flow and bounce rate per page by session instead of by timestamp, and lists custom events, which it missed before.
 - **Pixel:** `@casoon/trackr/server` no longer creates a `Response` when it is imported, which stopped Cloudflare Workers from starting.
 
 ## [0.3.0] - 2026-10-14

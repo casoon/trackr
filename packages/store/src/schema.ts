@@ -108,7 +108,7 @@ export interface SitesTable {
 export interface EventsTable {
   id: Generated<number>;
   site_id: string;
-  type: "pageview" | "event";
+  type: "pageview" | "event" | "engagement";
   name: string | null;
   url: string;
   referrer: string | null;

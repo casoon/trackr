@@ -6,7 +6,7 @@ order: 2
 
 ```ts
 interface TrackrEvent {
-  type: "pageview" | "event";
+  type: "pageview" | "event" | "engagement";
   name?: string;
   url: string;
   referrer?: string;
@@ -24,7 +24,7 @@ interface TrackrEvent {
 
 | Field | Set by | Content | Postgres column |
 | --- | --- | --- | --- |
-| `type` | client | `pageview` or `event` | `type` |
+| `type` | client | `pageview`, `event`, or `engagement` (seconds the page was visible, in `props.seconds`, 1–1800) | `type` |
 | `name` | client | event name from `track()` | `name` |
 | `url` | client, cleaned by the handler | path and query string | `url` |
 | `referrer` | client | referrer hostname (pixel: `ref` parameter) | `referrer_domain` |

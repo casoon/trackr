@@ -123,6 +123,11 @@ async function forwardedSite(
 
 export { isBot, isBotUserAgent } from "./bot.js";
 export {
+  type ChannelGroup,
+  type ChannelInput,
+  channelGroup,
+} from "./channel.js";
+export {
   type ClientInfo,
   getClientIp,
   getCountry,

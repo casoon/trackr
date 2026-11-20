@@ -198,6 +198,8 @@ export function ga4(config: Ga4Config): StorageAdapter {
 
   return {
     async save(event: TrackrEvent): Promise<void> {
+      // Engagement events (visible seconds) have no GA4 counterpart; not forwarded
+      if (event.type === "engagement") return;
       const payload = buildPayload(event, config);
 
       const res = await fetch(endpoint, {

@@ -98,8 +98,8 @@ Signed-in users pick the site in the header (`?site=<id>` in the URL); without s
 the dashboard shows the public demo site, or the sign-in page at `/login/` if there is none.
 An admin of an installation without sites starts in the admin area.
 
-- Overview: visitors, pageviews, bounce rate, avg. time, live visitors, trend chart (24h / 7d / 30d / 90d), top pages, countries, browsers, OS
-- Traffic sources: referrers, UTM campaigns, countries
+- Overview: users, sessions, views, engagement and bounce rate, average engagement time, live users, trend chart (24h / 7d / 30d / 90d), top pages, countries, browsers, OS
+- Traffic sources: channel groups, referrers, UTM campaigns, countries
 - User behavior: scroll depth, engagement time, entry and exit pages, page flow, custom events
 - E-commerce: revenue, orders, funnel, top products
 
@@ -204,8 +204,12 @@ Raw events are kept for `retention_days`; after that only daily totals remain, i
 the retention from raw events and older days from `daily_stats`, counting both the same way:
 
 - visitors: distinct daily session IDs (they rotate daily, so a range shows the sum of daily visitors)
-- sessions: pageviews of one visitor with gaps of at most 30 minutes; a bounce is a session with one page
+- sessions: events of one visitor with gaps of at most 30 minutes, with at least one pageview
+- engaged: a session with 2+ pageviews, a custom event or more than 10 visible seconds (`engagement` events); a bounce is a session that is not engaged
+- channels: per session from its first pageview's referrer and UTM parameters
 - pageviews: events of type `pageview` only
+
+What these mean next to GA4: [trackr and GA4 metrics](https://casoon.github.io/trackr/docs/guides/ga4-metrics/).
 
 Behaviour, e-commerce and link clicks read raw data only, so they cover the retention period.
 E-commerce events are not deleted.
@@ -259,8 +263,10 @@ are unique across sites.
 
 ```json
 {
-  "overview": { "visitors": 2401, "pageviews": 8142, "bounce_rate": 45.2, "avg_time": 134 },
-  "live": { "visitors": 12 },
+  "overview": { "visitors": 2401, "sessions": 2950, "pageviews": 8142, "events": 310,
+                "engagement_rate": 54.8, "bounce_rate": 45.2, "avg_duration": 134, "live": 12 },
+  "channels": [{ "channel": "Organic Search", "sessions": 1200, "engaged_sessions": 700, "visitors": 1100 }, ...],
+  "events": [{ "name": "signup", "count": 40, "visitors": 38 }, ...],
   "timeseries": [...],
   "top_pages": [...],
   "top_countries": [...],
