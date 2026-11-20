@@ -16,6 +16,7 @@ export default defineConfig([
       "src/server/pixel.ts",
       "src/astro/index.ts",
       "src/astro/endpoint.ts",
+      "src/zaraz/index.ts",
     ],
     // Resolved by Astro and the integration's Vite plugin in the site's build
     external: ["astro:env/server", "virtual:trackr/config"],
@@ -24,6 +25,17 @@ export default defineConfig([
     clean: true,
     sourcemap: true,
     minify: false,
+    target: "es2022",
+  },
+  // Zaraz Managed Component as one self-contained file, for
+  // `npx managed-component-to-cloudflare-worker zaraz.js trackr` (listed in "files")
+  {
+    entry: { zaraz: "src/zaraz/index.ts" },
+    format: ["esm"],
+    outDir: ".",
+    splitting: false,
+    sourcemap: false,
+    dts: false,
     target: "es2022",
   },
   // IIFE browser script — window.trackr.init() / window.trackr.track()

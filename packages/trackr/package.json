@@ -49,12 +49,17 @@
     "./astro": {
       "types": "./dist/astro/index.d.ts",
       "import": "./dist/astro/index.js"
+    },
+    "./zaraz": {
+      "types": "./dist/zaraz/index.d.ts",
+      "import": "./dist/zaraz/index.js"
     }
   },
   "files": [
     "dist",
     "migrations",
     "script.js",
+    "zaraz.js",
     "LICENSE",
     "README.md"
   ],

@@ -56,6 +56,12 @@ export default defineConfig({
 The site's forwarding secret comes from the environment (`wrangler secret put TRACKR_FORWARD_SECRET`).
 Details: [Astro integration](https://casoon.github.io/trackr/docs/guides/astro/).
 
+### Zaraz tool with a trackr portal
+
+On a site with Cloudflare Zaraz, trackr runs as a Zaraz tool without code in the site: deploy
+the bundled component (`npx managed-component-to-cloudflare-worker node_modules/@casoon/trackr/zaraz.js trackr`)
+and add it under Third-party tools. Details: [Zaraz](https://casoon.github.io/trackr/docs/guides/zaraz/).
+
 ### Library only: your own endpoint and storage
 
 #### 1. Add the client script

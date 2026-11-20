@@ -17,6 +17,7 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 ### Added
 
 - **Astro:** Integration `@casoon/trackr/astro`: one line in `astro.config.mjs` bundles the client and adds a tracking route on the site's own domain that forwards events to a trackr portal, with the secret read from the environment. Details: [Astro integration](https://casoon.github.io/trackr/docs/guides/astro/).
+- **Zaraz:** trackr as a Cloudflare Zaraz tool: a Managed Component (`zaraz.js`, `@casoon/trackr/zaraz`) forwards pageviews and events to a trackr portal with the visitor's IP, User-Agent and country, without storing anything in the browser. Details: [Zaraz](https://casoon.github.io/trackr/docs/guides/zaraz/).
 - **Server:** `channelGroup()` assigns GA4's default channel groups from a referrer host and UTM parameters.
 - **API:** `/stats` returns `sessions`, `events` and `engagement_rate` in `overview`, `channels` (sessions, engaged sessions and users per channel group) and `events` (custom events by name). Details: [trackr and GA4 metrics](https://casoon.github.io/trackr/docs/guides/ga4-metrics/).
 - **Portal:** `trackr import ga4` imports a site's daily numbers from a Google Analytics 4 property with a service-account key; days with trackr data of their own are skipped. `/stats` counts imported days, marks them in `timeseries` (`source`) and returns `imported_days`; the dashboard notes them as approximate. Details: [Import GA4 history](https://casoon.github.io/trackr/docs/guides/ga4-import/).
