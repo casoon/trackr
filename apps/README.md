@@ -254,7 +254,7 @@ forwarded with its secret (the pixel without an origin check); read routes answe
 | `GET` | `/l/:code` | Redirect a short link + record click |
 | `GET` | `/stats/:siteId` | Aggregated analytics |
 | `GET` | `/behavior/:siteId` | Behavior metrics |
-| `GET` | `/ecommerce/:siteId` | E-commerce metrics |
+| `GET` | `/ecommerce/:siteId?compare=previous\|year` | E-commerce metrics, optionally with a comparison period ([guide](../docs/guides/ecommerce.md)) |
 | `GET` | `/links/:siteId` | Links of a site with click counts |
 
 Admins manage sites, accounts and short links in the admin area (`/admin/`); link codes
@@ -283,7 +283,7 @@ are unique across sites.
 ## Database Schema
 
 See `packages/store/migrations/`: `sites`, `site_domains`, `site_secrets`, `events`, `salts`,
-`daily_stats`, `links`, `ecommerce_events`, `users`, `user_sites`, `sessions`, `login_failures`. `ts` is Unix milliseconds (INTEGER), `created_at`
+`daily_stats`, `links`, `ecommerce_events`, `daily_ecommerce`, `users`, `user_sites`, `sessions`, `login_failures`. `ts` is Unix milliseconds (INTEGER), `created_at`
 an ISO 8601 UTC string, `props` a JSON object stored as TEXT and read with
 `json_extract()`.
 

@@ -1,4 +1,10 @@
-import { hostAllowed, requestHost, secretMatches } from "@casoon/trackr/server";
+import {
+  createSessionId,
+  getClientIp,
+  hostAllowed,
+  requestHost,
+  secretMatches,
+} from "@casoon/trackr/server";
 import type { Site } from "@casoon/trackr-store";
 import { type Context, Hono } from "hono";
 import { mayRead } from "../auth";
@@ -16,8 +22,23 @@ interface EcommerceEvent {
   cart_value?: number;
   order_id?: string;
   revenue?: number;
+  /** Campaign or promotion code; not a personal one-time code */
+  coupon?: string;
+  discount?: number;
+  /** UTM parameters the shop kept itself; take precedence over the visit's source */
+  utm?: { source?: string; medium?: string; campaign?: string };
+  /** The visitor, from a server with the secret (as in forwarding mode) */
+  client?: { ip?: string; ua?: string };
   props?: Record<string, unknown>;
   ts: number;
+}
+
+const DAY_MS = 86_400_000;
+
+function text(value: unknown, max: number): string | undefined {
+  return typeof value === "string" && value.trim()
+    ? value.trim().slice(0, max)
+    : undefined;
 }
 
 const EVENT_TYPES = new Set([
@@ -50,6 +71,55 @@ async function ingestSite(
   return host && hostAllowed(host, site.domains) ? site : null;
 }
 
+/**
+ * Source of the order (referrer and UTM, tab-separated as daily_stats 'source'): the
+ * shop's own UTM parameters, otherwise the visit with the same daily session hash as
+ * the pageviews. The session ID is only used for the lookup, not stored.
+ */
+async function visitSource(
+  c: Context<AppEnv>,
+  siteId: string,
+  ts: number,
+  utm: EcommerceEvent["utm"],
+  client: { ip: string | null; ua: string },
+): Promise<string | null> {
+  const source = text(utm?.source, 200);
+  if (source) {
+    return ["", source, text(utm?.medium, 200), text(utm?.campaign, 200)]
+      .map((v) => v ?? "")
+      .join("\t");
+  }
+  if (!client.ua) return null;
+  const day = new Date().toISOString().slice(0, 10);
+  const sessionId = await createSessionId({
+    ip: client.ip ?? "",
+    ua: client.ua,
+    salt: await c.var.store.salt(siteId, day),
+    siteId,
+    anonymizeIp: true,
+  });
+  return c.var.store.sessionSource(siteId, sessionId, ts);
+}
+
+/**
+ * The period a range is compared with: the previous one of the same length, moved by
+ * whole weeks so weekdays match, or the same weeks a year before (52 weeks).
+ */
+export function comparisonRange(
+  range: { from: number; to: number },
+  compare: string | undefined,
+): { from: number; to: number } | null {
+  const weeks =
+    compare === "previous"
+      ? Math.ceil((range.to - range.from + 1) / (7 * DAY_MS))
+      : compare === "year"
+        ? 52
+        : 0;
+  if (weeks === 0) return null;
+  const shift = weeks * 7 * DAY_MS;
+  return { from: range.from - shift, to: range.to - shift };
+}
+
 // Track e-commerce event
 ecommerce.post("/track", async (c) => {
   try {
@@ -68,7 +138,26 @@ ecommerce.post("/track", async (c) => {
       return c.json({ error: "Unknown site or origin not allowed" }, 403);
     }
 
-    await c.var.store.insertEcommerceEvent({ site_id: site.id, ...eventData });
+    const { utm, client, coupon, discount, ...fields } = eventData;
+    await c.var.store.insertEcommerceEvent({
+      site_id: site.id,
+      ...fields,
+      coupon: text(coupon, 64),
+      discount:
+        typeof discount === "number" && discount > 0 ? discount : undefined,
+      source: await visitSource(
+        c,
+        site.id,
+        eventData.ts,
+        utm,
+        c.req.header("Authorization") !== undefined
+          ? { ip: client?.ip ?? null, ua: client?.ua ?? "" }
+          : {
+              ip: getClientIp(c.req.raw),
+              ua: c.req.header("User-Agent") ?? "",
+            },
+      ),
+    });
 
     return c.json({ ok: true });
   } catch (error) {
@@ -93,7 +182,14 @@ ecommerce.get("/:siteId", async (c) => {
       return c.json({ error: "Invalid siteId" }, 403);
     }
 
-    return c.json(await store.ecommerce(siteId, { from, to }), {
+    const range = { from, to };
+    const previous = comparisonRange(range, c.req.query("compare"));
+    const result = await store.ecommerce(siteId, range);
+    const comparison = previous && {
+      ...previous,
+      ...(await store.ecommerce(siteId, previous)),
+    };
+    return c.json(comparison ? { ...result, comparison } : result, {
       headers: {
         "Cache-Control": "private, max-age=300", // 5 min cache
       },

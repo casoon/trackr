@@ -17,6 +17,12 @@ import {
   splitUtm,
 } from "./daily.js";
 import { type Flavor, helpers } from "./dialect.js";
+import {
+  maintainEcommerce,
+  readEcommerce,
+  rollupEcommerce,
+  sessionSource,
+} from "./ecommerce.js";
 import type { Database, EcommerceEventsTable, Role } from "./schema.js";
 
 // Aggregate rows: drivers return counts as number (SQLite) or string (Postgres bigint),
@@ -98,6 +104,9 @@ export type NewEcommerceEvent = {
     | "cart_value"
     | "order_id"
     | "revenue"
+    | "source"
+    | "coupon"
+    | "discount"
   >
 >;
 
@@ -192,8 +201,20 @@ export interface TrackrStore {
   >;
   stats(siteId: string, range: Range, now?: number): Promise<Stats>;
   behavior(siteId: string, range: Range): Promise<Behavior>;
-  ecommerce(siteId: string, range: Range): Promise<Ecommerce>;
-  /** Recomputes the daily totals of a site for a UTC day (`YYYY-MM-DD`) from raw events. */
+  ecommerce(siteId: string, range: Range, now?: number): Promise<Ecommerce>;
+  /**
+   * Source of the visit (referrer and UTM, tab-separated) of a session ID's latest session
+   * up to `ts`; null when the session ID has no pageview.
+   */
+  sessionSource(
+    siteId: string,
+    sessionId: string,
+    ts: number,
+  ): Promise<string | null>;
+  /**
+   * Recomputes the daily totals (visits and e-commerce) of a site for a UTC day
+   * (`YYYY-MM-DD`) from raw events.
+   */
   rollup(siteId: string, day: string): Promise<void>;
   /**
    * Replaces the daily totals of an import `source` (such as 'ga4') for the UTC days
@@ -208,7 +229,8 @@ export interface TrackrStore {
   ): Promise<{ imported: string[]; skipped: string[] }>;
   /**
    * Nightly job: rolls up yesterday for every site, then rolls up and deletes raw events
-   * older than the site's `retention_days`. Returns the number of deleted events.
+   * and e-commerce events older than the site's `retention_days`. Returns the number of
+   * deleted events (without e-commerce events).
    */
   maintain(now?: number): Promise<number>;
   /** Releases the connection; call once the request is done. */
@@ -387,6 +409,7 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
         "ecommerce_events",
         "links",
         "daily_stats",
+        "daily_ecommerce",
         "site_domains",
         "site_secrets",
         "salts",
@@ -522,6 +545,21 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
     },
 
     async insertEcommerceEvent(e) {
+      // Whether a purchase completes a cart, kept on the row so the count of abandoned
+      // carts does not depend on cart events that retention may have deleted
+      const fromCart =
+        e.event_type === "purchase" && e.order_id
+          ? (await db
+              .selectFrom("ecommerce_events")
+              .select("id")
+              .where("site_id", "=", e.site_id)
+              .where("event_type", "=", "add_to_cart")
+              .where("order_id", "=", e.order_id)
+              .limit(1)
+              .executeTakeFirst())
+            ? 1
+            : 0
+          : null;
       await db
         .insertInto("ecommerce_events")
         .values({
@@ -536,6 +574,10 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
           cart_value: e.cart_value || null,
           order_id: e.order_id || null,
           revenue: e.revenue || null,
+          source: e.source ?? null,
+          coupon: e.coupon || null,
+          discount: e.discount || null,
+          from_cart: fromCart,
           props: JSON.stringify(e.props || {}),
           ts: e.ts,
         })
@@ -605,16 +647,22 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
     stats: (siteId, range, now = Date.now()) =>
       readStats(db, flavor, siteId, range, now),
     behavior: (siteId, range) => readBehavior(db, flavor, siteId, range),
-    ecommerce: (siteId, range) => readEcommerce(db, flavor, siteId, range),
-    rollup: (siteId, day) => rollup(db, flavor, siteId, day),
+    ecommerce: (siteId, range, now = Date.now()) =>
+      readEcommerce(db, flavor, siteId, range, now),
+    sessionSource: (siteId, sessionId, ts) =>
+      sessionSource(db, siteId, sessionId, ts),
+    rollup: async (siteId, day) => {
+      await rollup(db, flavor, siteId, day);
+      await rollupEcommerce(db, flavor, siteId, day);
+    },
     importDaily: (siteId, source, fromDay, toDay, rows) =>
       importDaily(db, flavor, siteId, source, fromDay, toDay, rows),
-    maintain: (now = Date.now()) => maintain(db, flavor, now),
+    maintain: async (now = Date.now()) => {
+      const deleted = await maintain(db, flavor, now);
+      await maintainEcommerce(db, flavor, now);
+      return deleted;
+    },
   };
-}
-
-function inRange(siteId: string, { from, to }: Range): RawBuilder<unknown> {
-  return sql`site_id = ${siteId} AND ts >= ${from} AND ts <= ${to}`;
 }
 
 async function all(
@@ -925,138 +973,6 @@ async function readBehavior(
       total_sessions: Number(row.total_sessions),
       bounced_sessions: Number(row.bounced_sessions),
       bounce_rate: Number(row.bounce_rate),
-    })),
-  };
-}
-
-function percent(part: number, whole: number): string | 0 {
-  return whole > 0 ? ((part / whole) * 100).toFixed(1) : 0;
-}
-
-async function readEcommerce(
-  db: Kysely<Database>,
-  flavor: Flavor,
-  siteId: string,
-  range: Range,
-) {
-  const h = helpers(flavor);
-  const where = inRange(siteId, range);
-  const [overviewRows, topProducts, revenueSeries, categories, abandonedRows] =
-    await Promise.all([
-      all(
-        db,
-        sql`
-      SELECT
-        COUNT(DISTINCT CASE WHEN event_type = 'product_view' THEN product_id END) as products_viewed,
-        COUNT(CASE WHEN event_type = 'product_view' THEN 1 END) as total_views,
-        COUNT(CASE WHEN event_type = 'add_to_cart' THEN 1 END) as add_to_carts,
-        COUNT(CASE WHEN event_type = 'checkout' THEN 1 END) as checkouts,
-        COUNT(DISTINCT CASE WHEN event_type = 'purchase' THEN order_id END) as orders,
-        SUM(CASE WHEN event_type = 'purchase' THEN revenue ELSE 0 END) as total_revenue,
-        AVG(CASE WHEN event_type = 'purchase' THEN revenue END) as avg_order_value
-      FROM ecommerce_events
-      WHERE ${where}`,
-      ),
-      all(
-        db,
-        sql`
-      SELECT
-        product_id,
-        product_name,
-        product_category,
-        COUNT(CASE WHEN event_type = 'product_view' THEN 1 END) as views,
-        COUNT(CASE WHEN event_type = 'add_to_cart' THEN 1 END) as add_to_carts,
-        COUNT(CASE WHEN event_type = 'purchase' THEN 1 END) as purchases,
-        SUM(CASE WHEN event_type = 'purchase' THEN revenue ELSE 0 END) as revenue,
-        AVG(product_price) as avg_price
-      FROM ecommerce_events
-      WHERE ${where} AND product_id IS NOT NULL
-      GROUP BY product_id, product_name, product_category
-      ORDER BY revenue DESC
-      LIMIT 20`,
-      ),
-      all(
-        db,
-        sql`
-      SELECT ${h.day("ts")} as date, COUNT(DISTINCT order_id) as orders, SUM(revenue) as revenue
-      FROM ecommerce_events
-      WHERE ${where} AND event_type = 'purchase'
-      GROUP BY 1
-      ORDER BY 1 ASC`,
-      ),
-      all(
-        db,
-        sql`
-      SELECT
-        product_category,
-        COUNT(CASE WHEN event_type = 'product_view' THEN 1 END) as views,
-        COUNT(CASE WHEN event_type = 'purchase' THEN 1 END) as purchases,
-        SUM(CASE WHEN event_type = 'purchase' THEN revenue ELSE 0 END) as revenue
-      FROM ecommerce_events
-      WHERE ${where} AND product_category IS NOT NULL
-      GROUP BY product_category
-      ORDER BY revenue DESC
-      LIMIT 10`,
-      ),
-      all(
-        db,
-        sql`
-      SELECT COUNT(*) as abandoned_count
-      FROM (
-        SELECT order_id FROM ecommerce_events WHERE ${where} AND event_type = 'add_to_cart'
-        EXCEPT
-        SELECT order_id FROM ecommerce_events WHERE ${where} AND event_type = 'purchase'
-      ) abandoned`,
-      ),
-    ]);
-
-  const o = overviewRows[0];
-  const views = Number(o.total_views) || 0;
-  const carts = Number(o.add_to_carts) || 0;
-  const checkouts = Number(o.checkouts) || 0;
-  const orders = Number(o.orders) || 0;
-
-  return {
-    overview: {
-      products_viewed: Number(o.products_viewed) || 0,
-      total_views: views,
-      add_to_carts: carts,
-      checkouts,
-      orders,
-      total_revenue: Number(o.total_revenue) || 0,
-      avg_order_value: Number(Number(o.avg_order_value).toFixed(2)) || 0,
-      abandoned_carts: Number(abandonedRows[0].abandoned_count) || 0,
-    },
-    funnel: {
-      product_views: views,
-      add_to_carts: carts,
-      checkouts,
-      purchases: orders,
-      view_to_cart: percent(carts, views),
-      cart_to_checkout: percent(checkouts, carts),
-      checkout_to_purchase: percent(orders, checkouts),
-    },
-    top_products: topProducts.map((p) => ({
-      product_id: p.product_id as string,
-      product_name: p.product_name as string | null,
-      category: p.product_category as string | null,
-      views: Number(p.views),
-      add_to_carts: Number(p.add_to_carts),
-      purchases: Number(p.purchases),
-      revenue: Number(p.revenue) || 0,
-      avg_price: Number(p.avg_price) || 0,
-      conversion_rate: percent(Number(p.purchases), Number(p.views)),
-    })),
-    revenue_timeseries: revenueSeries.map((r) => ({
-      date: String(r.date),
-      orders: Number(r.orders),
-      revenue: Number(r.revenue) || 0,
-    })),
-    categories: categories.map((c) => ({
-      category: String(c.product_category),
-      views: Number(c.views),
-      purchases: Number(c.purchases),
-      revenue: Number(c.revenue) || 0,
     })),
   };
 }

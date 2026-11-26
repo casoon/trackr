@@ -53,6 +53,21 @@ async function pageview(
 
 const range = `?from=${T0 - DAY}&to=${T0 + 2 * DAY}`;
 
+/** A request "at" `ts`: salts and retention follow the request's day. */
+async function at<T>(ts: number, request: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(ts);
+  try {
+    return await request();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+function getAt(ts: number, path: string) {
+  return at(ts, () => get(path));
+}
+
 describe("Analytics reads on D1", () => {
   it("GET /stats aggregates pageviews, JSON props and days", async () => {
     const chrome = {
@@ -259,7 +274,7 @@ describe("Analytics reads on D1", () => {
       expect((await track(e)).status).toBe(200);
     }
 
-    const res = await get(`/ecommerce/${DEMO_SITE_ID}${range}`);
+    const res = await getAt(T0 + DAY, `/ecommerce/${DEMO_SITE_ID}${range}`);
     expect(res.status).toBe(200);
     const body = await res.json();
 
@@ -269,7 +284,9 @@ describe("Analytics reads on D1", () => {
       add_to_carts: 2,
       checkouts: 1,
       orders: 1,
+      units: 1,
       total_revenue: 25,
+      discount: 0,
       avg_order_value: 25,
       abandoned_carts: 1,
     });
@@ -290,6 +307,7 @@ describe("Analytics reads on D1", () => {
         views: 2,
         add_to_carts: 2,
         purchases: 1,
+        units: 1,
         revenue: 25,
         avg_price: 12.5,
         conversion_rate: "50.0",
@@ -386,5 +404,144 @@ describe("Analytics reads on D1", () => {
       .bind(other.id)
       .first<{ n: number }>();
     expect(row?.n).toBe(2);
+  });
+
+  it("attributes orders to the visit or the shop's UTM and compares periods", async () => {
+    const secret = createSecret();
+    await getTestDb()
+      .prepare(
+        "INSERT INTO site_secrets (site_id, secret_hash, created_at) VALUES (?, ?, ?)",
+      )
+      .bind(DEMO_SITE_ID, await hashSecret(secret), new Date().toISOString())
+      .run();
+    const browser = {
+      "User-Agent":
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Firefox/130.0",
+      "CF-Connecting-IP": "203.0.113.7",
+    };
+    const purchase = (
+      ts: number,
+      revenue: number,
+      extra: Record<string, unknown> = {},
+      headers: Record<string, string> = {},
+    ) =>
+      at(ts, () =>
+        post(
+          "/ecommerce/track",
+          {
+            siteId: DEMO_SITE_ID,
+            event_type: "purchase",
+            order_id: `o${ts}`,
+            revenue,
+            ts,
+            ...extra,
+          },
+          headers,
+        ),
+      );
+
+    // A visit from the newsletter, and its order a minute later from the same browser
+    await pageview(
+      "/",
+      T0,
+      { utm: { source: "newsletter", medium: "email", campaign: "oct" } },
+      browser,
+    );
+    expect(
+      (await purchase(T0 + 60_000, 30, { coupon: " OCT5 " }, browser)).status,
+    ).toBe(200);
+    // Another browser without a visit: unattributed
+    expect(
+      (
+        await purchase(
+          T0 + 120_000,
+          20,
+          {},
+          {
+            ...browser,
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/120",
+          },
+        )
+      ).status,
+    ).toBe(200);
+    // The shop's server with its own UTM parameters
+    expect(
+      (
+        await purchase(
+          T0 + 180_000,
+          15,
+          { utm: { source: "google", medium: "cpc", campaign: "brand" } },
+          { Authorization: `Bearer ${secret}` },
+        )
+      ).status,
+    ).toBe(200);
+    // One week earlier, for the comparison
+    expect((await purchase(T0 - 7 * DAY, 10)).status).toBe(200);
+
+    const body = await (
+      await getAt(
+        T0 + DAY,
+        `/ecommerce/${DEMO_SITE_ID}?from=${T0 - DAY}&to=${T0 + DAY}&compare=previous`,
+      )
+    ).json();
+    expect(body.channels).toEqual([
+      {
+        channel: "Email",
+        sessions: 1,
+        orders: 1,
+        revenue: 30,
+        conversion_rate: 100,
+      },
+      {
+        channel: "Unattributed",
+        sessions: 0,
+        orders: 1,
+        revenue: 20,
+        conversion_rate: null,
+      },
+      {
+        channel: "Paid Search",
+        sessions: 0,
+        orders: 1,
+        revenue: 15,
+        conversion_rate: null,
+      },
+    ]);
+    expect(body.campaigns).toEqual([
+      {
+        source: "newsletter",
+        medium: "email",
+        campaign: "oct",
+        sessions: 1,
+        orders: 1,
+        revenue: 30,
+        conversion_rate: 100,
+      },
+      {
+        source: "google",
+        medium: "cpc",
+        campaign: "brand",
+        sessions: 0,
+        orders: 1,
+        revenue: 15,
+        conversion_rate: null,
+      },
+    ]);
+    expect(body.coupons).toEqual([
+      {
+        code: "OCT5",
+        orders: 1,
+        revenue: 30,
+        discount: 0,
+        avg_order_value: 30,
+      },
+    ]);
+    expect(body.overview).toMatchObject({ orders: 3, total_revenue: 65 });
+    // Two days and a millisecond: compared with the same days one week earlier
+    expect(body.comparison).toMatchObject({
+      from: T0 - 8 * DAY,
+      to: T0 - 6 * DAY,
+      overview: { orders: 1, total_revenue: 10 },
+    });
   });
 });

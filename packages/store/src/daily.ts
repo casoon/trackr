@@ -16,7 +16,7 @@ import type { Database } from "./schema.js";
 //   source    per session, from its first pageview: referrer, utm source, medium, campaign
 
 export const DAY_MS = 86_400_000;
-const SESSION_GAP_MS = 1_800_000;
+export const SESSION_GAP_MS = 1_800_000;
 const TAB = "\t";
 
 /** Dimensions besides 'total', 'event' and 'source'; values come from pageview rows. */
@@ -267,6 +267,24 @@ export async function readRaw(
     })),
     values: toValues([...values.rows, ...sources.rows, ...events.rows]),
   };
+}
+
+/** Sessions per source (as daily_stats 'source') from the raw events between `from` and `to`. */
+export async function readRawSources(
+  db: Kysely<Database>,
+  flavor: Flavor,
+  siteId: string,
+  from: number,
+  to: number,
+): Promise<{ value: string; sessions: number }[]> {
+  const h = helpers(flavor);
+  const { rows } = await sql<Row>`
+    WITH ${sessionCtes(h, siteId, sql`ts >= ${from} AND ts <= ${to}`)}
+    SELECT value, sessions FROM (${sourceRows(h)}) s`.execute(db);
+  return rows.map((r) => ({
+    value: String(r.value),
+    sessions: Number(r.sessions),
+  }));
 }
 
 /** Counts from daily_stats of one source for the UTC days `fromDay` to `toDay` (inclusive). */

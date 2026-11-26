@@ -12,6 +12,7 @@ export interface Database {
   salts: SaltsTable;
   site_domains: SiteDomainsTable;
   daily_stats: DailyStatsTable;
+  daily_ecommerce: DailyEcommerceTable;
   site_secrets: SiteSecretsTable;
   users: UsersTable;
   user_sites: UserSitesTable;
@@ -141,6 +142,42 @@ export interface EcommerceEventsTable {
   order_id: string | null;
   revenue: number | null;
   props: string | null;
+  /** Source of the visit (as daily_stats 'source'); null when the event matched no visit */
+  source: string | null;
+  coupon: string | null;
+  discount: number | null;
+  /** Purchases: 1 when the order_id was added to a cart before it was stored */
+  from_cart: number | null;
   ts: number;
   created_at: Generated<string>;
+}
+
+/**
+ * Daily e-commerce totals per site, day, dimension, value and currency
+ * (migrations/…/0010_daily_ecommerce.sql). Dimensions: 'total' (value ''), 'source',
+ * 'coupon', 'product' (id, name, category; tab-separated), 'category'.
+ */
+export interface DailyEcommerceTable {
+  site_id: string;
+  /** UTC day, YYYY-MM-DD */
+  day: string;
+  dimension: string;
+  value: string;
+  currency: string;
+  product_views: Generated<number>;
+  add_to_carts: Generated<number>;
+  checkouts: Generated<number>;
+  /** Distinct orders (order_id, or the event when it has none) */
+  orders: Generated<number>;
+  /** Purchase events (line items) */
+  purchases: Generated<number>;
+  units: Generated<number>;
+  revenue: Generated<number>;
+  discount: Generated<number>;
+  /** Distinct carts (order_id of add_to_cart events) */
+  carts: Generated<number>;
+  /** Distinct orders of the day whose order_id was added to a cart before */
+  cart_orders: Generated<number>;
+  price_sum: Generated<number>;
+  price_count: Generated<number>;
 }

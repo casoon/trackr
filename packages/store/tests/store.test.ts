@@ -193,6 +193,10 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
     product_category: "Kitchen",
     order_id: "o1",
     revenue: 25,
+    coupon: "NOV10",
+    discount: 5,
+    // The order came from visit A (newsletter campaign)
+    source: await store.sessionSource(SITE, "aaaaaaaaaaaaaaaa", DAY1 + 3),
     ts: DAY2,
   });
 }
@@ -217,7 +221,7 @@ async function postgresSetup(url: string): Promise<Setup> {
       pool: new pg.Pool({ connectionString: url, max: 4 }),
     }),
   });
-  await sql`DROP TABLE IF EXISTS login_failures, sessions, user_sites, users, ecommerce_events, links, events, daily_stats, site_secrets, site_domains, sites, salts, trackr_migrations`.execute(
+  await sql`DROP TABLE IF EXISTS login_failures, sessions, user_sites, users, ecommerce_events, links, events, daily_stats, daily_ecommerce, site_secrets, site_domains, sites, salts, trackr_migrations`.execute(
     db,
   );
   await migrate(db, "postgres");
@@ -240,7 +244,7 @@ async function readAll(store: TrackrStore) {
     })),
     stats: await store.stats(SITE, RANGE, NOW),
     behavior: await store.behavior(SITE, RANGE),
-    ecommerce: await store.ecommerce(SITE, RANGE),
+    ecommerce: await store.ecommerce(SITE, RANGE, NOW),
   };
 }
 
@@ -386,10 +390,51 @@ describe.each(setups)("store on %s", (flavor, create) => {
       add_to_carts: 2,
       checkouts: 1,
       orders: 1,
+      units: 1,
       total_revenue: 25,
+      discount: 5,
       avg_order_value: 25,
       abandoned_carts: 1,
     });
+    expect(r.ecommerce.currency).toBe("EUR");
+    // Orders over the sessions of the same source: visit A (campaign) bought, B and C's
+    // two sessions are direct
+    expect(r.ecommerce.channels).toEqual([
+      {
+        channel: "Email",
+        sessions: 1,
+        orders: 1,
+        revenue: 25,
+        conversion_rate: 100,
+      },
+      {
+        channel: "Direct",
+        sessions: 3,
+        orders: 0,
+        revenue: 0,
+        conversion_rate: 0,
+      },
+    ]);
+    expect(r.ecommerce.campaigns).toEqual([
+      {
+        source: "newsletter",
+        medium: "email",
+        campaign: "nov",
+        sessions: 1,
+        orders: 1,
+        revenue: 25,
+        conversion_rate: 100,
+      },
+    ]);
+    expect(r.ecommerce.coupons).toEqual([
+      {
+        code: "NOV10",
+        orders: 1,
+        revenue: 25,
+        discount: 5,
+        avg_order_value: 25,
+      },
+    ]);
     expect(r.ecommerce.funnel).toMatchObject({
       view_to_cart: "100.0",
       cart_to_checkout: "50.0",
@@ -414,6 +459,7 @@ describe.each(setups)("store on %s", (flavor, create) => {
     const mixed = DAY1 + 61 * 86_400_000;
     expect(await store.maintain(mixed)).toBe(8);
     expect(await store.stats(SITE, RANGE, mixed)).toEqual(live0);
+    expect(await store.ecommerce(SITE, RANGE, mixed)).toEqual(r.ecommerce);
 
     // 100 days later: DAY1 and DAY2 are past the 60-day retention
     const later = DAY2 + 100 * 86_400_000;
@@ -423,6 +469,10 @@ describe.each(setups)("store on %s", (flavor, create) => {
     );
 
     expect(await store.stats(SITE, RANGE, later)).toEqual(live0);
+    expect(
+      await db.selectFrom("ecommerce_events").select("id").execute(),
+    ).toHaveLength(0);
+    expect(await store.ecommerce(SITE, RANGE, later)).toEqual(r.ecommerce);
 
     const rows = await db
       .selectFrom("daily_stats")

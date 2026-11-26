@@ -6,10 +6,24 @@ const apiUrl = API_URL;
 ---
 <DashboardLayout title="E-Commerce">
   <div x-data="ecom()">
-    <div style="display: flex; gap: 1rem; margin-bottom: 2rem; align-items: center;">
+    <div class="toolbar">
       <a href="/" class="btn-back">← Back</a>
-      <div x-show="siteName" style="color: white; font-size: 1.25rem; font-weight: 600;">
+      <div x-show="siteName" class="site-name">
         <span x-text="siteName"></span> - E-Commerce
+      </div>
+      <div class="controls">
+        <div class="range-group">
+          <template x-for="r in ranges" :key="r.days">
+            <button class="range-btn" :class="{ active: activeDays === r.days }" @click="setDays(r.days)" x-text="r.label"></button>
+          </template>
+          <input type="date" class="date-input" aria-label="From" x-model="fromDate" @change="setDates()" />
+          <input type="date" class="date-input" aria-label="To" x-model="toDate" @change="setDates()" />
+        </div>
+        <div class="range-group">
+          <template x-for="c in compares" :key="c.value">
+            <button class="range-btn" :class="{ active: compare === c.value }" @click="setCompare(c.value)" x-text="c.label"></button>
+          </template>
+        </div>
       </div>
     </div>
     <div x-show="loading" class="loading stagger-children">
@@ -22,41 +36,91 @@ const apiUrl = API_URL;
     </div>
     <div x-show="!loading" class="animate-fade-in-up">
       <div class="metrics-grid stagger-children">
-        <div class="metric-card glass-frosted">
-          <div class="metric-label">Revenue</div>
-          <div class="metric-value" x-text="formatCurrency(data.overview?.total_revenue || 0)"></div>
-        </div>
-        <div class="metric-card glass-frosted">
-          <div class="metric-label">Orders</div>
-          <div class="metric-value" x-text="data.overview?.orders || 0"></div>
-        </div>
-        <div class="metric-card glass-frosted">
-          <div class="metric-label">Avg Order</div>
-          <div class="metric-value" x-text="formatCurrency(data.overview?.avg_order_value || 0)"></div>
-        </div>
-        <div class="metric-card glass-frosted">
-          <div class="metric-label">Products Viewed</div>
-          <div class="metric-value" x-text="data.overview?.products_viewed || 0"></div>
-        </div>
+        <template x-for="m in metrics()" :key="m.label">
+          <div class="metric-card glass-frosted">
+            <div class="metric-label" x-text="m.label"></div>
+            <div class="metric-value" x-text="m.text"></div>
+            <div class="metric-change" :class="{ negative: m.delta && m.delta.startsWith('−') !== Boolean(m.lowerIsBetter) }" x-show="m.delta" x-text="m.delta"></div>
+          </div>
+        </template>
       </div>
-      <div class="glass-frosted" style="padding: 2rem; border-radius: 20px; margin: 1.5rem 0;">
-        <h3>Top Products</h3>
-        <table>
-          <thead><tr><th>Product</th><th>Revenue</th><th>Sales</th></tr></thead>
-          <tbody>
-            <template x-for="p in data.top_products?.slice(0,10) || []" :key="p.product_id">
-              <tr>
-                <td x-text="p.product_name"></td>
-                <td x-text="formatCurrency(p.revenue)"></td>
-                <td x-text="p.purchases"></td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
+      <p class="demo-note glass-frosted" x-text="note()"></p>
+
+      <div class="data-grid">
+        <div class="data-card glass-frosted">
+          <div class="data-card-title">Channels</div>
+          <table>
+            <thead><tr><th>Channel</th><th class="num">Sessions</th><th class="num">Orders</th><th class="num">Conv.</th><th class="num">Revenue</th></tr></thead>
+            <tbody>
+              <template x-for="c in data.channels || []" :key="c.channel">
+                <tr>
+                  <td class="table-url" x-text="c.channel"></td>
+                  <td class="table-number" x-text="c.sessions"></td>
+                  <td class="table-number" x-text="c.orders"></td>
+                  <td class="table-number" :class="{ few: c.sessions < 30 }" :title="c.sessions > 0 && c.sessions < 30 ? 'Fewer than 30 sessions' : ''" x-text="rate(c.conversion_rate)"></td>
+                  <td class="table-number" x-text="money(c.revenue)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+        <div class="data-card glass-frosted">
+          <div class="data-card-title">Campaigns (UTM)</div>
+          <table>
+            <thead><tr><th>Source / Medium / Campaign</th><th class="num">Sessions</th><th class="num">Orders</th><th class="num">Conv.</th><th class="num">Revenue</th></tr></thead>
+            <tbody>
+              <template x-for="c in data.campaigns || []" :key="[c.source, c.medium, c.campaign].join('/')">
+                <tr>
+                  <td class="table-url" x-text="[c.source, c.medium || '–', c.campaign || '–'].join(' / ')"></td>
+                  <td class="table-number" x-text="c.sessions"></td>
+                  <td class="table-number" x-text="c.orders"></td>
+                  <td class="table-number" :class="{ few: c.sessions < 30 }" :title="c.sessions > 0 && c.sessions < 30 ? 'Fewer than 30 sessions' : ''" x-text="rate(c.conversion_rate)"></td>
+                  <td class="table-number" x-text="money(c.revenue)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <p class="empty" x-show="!data.campaigns?.length">No orders or visits with UTM parameters in this period.</p>
+        </div>
+        <div class="data-card glass-frosted">
+          <div class="data-card-title">Codes</div>
+          <table>
+            <thead><tr><th>Code</th><th class="num">Orders</th><th class="num">Revenue</th><th class="num">Discount</th><th class="num">Avg order</th></tr></thead>
+            <tbody>
+              <template x-for="c in data.coupons || []" :key="c.code">
+                <tr>
+                  <td class="table-url" x-text="c.code"></td>
+                  <td class="table-number" x-text="c.orders"></td>
+                  <td class="table-number" x-text="money(c.revenue)"></td>
+                  <td class="table-number" x-text="money(c.discount)"></td>
+                  <td class="table-number" x-text="money(c.avg_order_value)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <p class="empty" x-show="!data.coupons?.length">No orders with a code in this period.</p>
+        </div>
+        <div class="data-card glass-frosted">
+          <div class="data-card-title">Top Products</div>
+          <table>
+            <thead><tr><th>Product</th><th class="num">Views</th><th class="num">Units</th><th class="num">Revenue</th></tr></thead>
+            <tbody>
+              <template x-for="p in data.top_products?.slice(0, 10) || []" :key="p.product_id + p.product_name + p.category">
+                <tr>
+                  <td class="table-url" x-text="p.product_name || p.product_id"></td>
+                  <td class="table-number" x-text="p.views"></td>
+                  <td class="table-number" x-text="p.units"></td>
+                  <td class="table-number" x-text="money(p.revenue)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
   <script define:vars={{ apiUrl }}>
+    const DAY = 24 * 60 * 60 * 1000;
     // define:vars wraps this script in a function scope; Alpine needs a global.
     window.ecom = function ecom() {
       return {
@@ -65,30 +129,125 @@ const apiUrl = API_URL;
         data: {},
         loading: true,
         apiUrl,
+        activeDays: 30,
+        fromDate: '',
+        toDate: '',
+        compare: 'previous',
+        ranges: [
+          { label: '7d', days: 7 },
+          { label: '30d', days: 30 },
+          { label: '90d', days: 90 },
+          { label: '1y', days: 364 },
+        ],
+        compares: [
+          { label: 'No comparison', value: '' },
+          { label: 'Previous period', value: 'previous' },
+          { label: 'Year before', value: 'year' },
+        ],
         async init() {
           const { current } = await window.trackrSession;
           this.siteId = current.id;
           this.siteName = current.name;
-          await this.fetch();
+          this.setDays(this.activeDays);
+        },
+        setDays(days) {
+          // Whole UTC days, ending today
+          const today = new Date().toISOString().slice(0, 10);
+          this.activeDays = days;
+          this.toDate = today;
+          this.fromDate = new Date(Date.parse(today) - (days - 1) * DAY).toISOString().slice(0, 10);
+          this.fetch();
+        },
+        setDates() {
+          if (!this.fromDate || !this.toDate || this.fromDate > this.toDate) return;
+          this.activeDays = null;
+          this.fetch();
+        },
+        setCompare(value) {
+          this.compare = value;
+          this.fetch();
         },
         async fetch() {
           try {
-            const to = Date.now();
-            const from = to - 30 * 24 * 60 * 60 * 1000;
-            this.data = await (await fetch(`${this.apiUrl}/ecommerce/${this.siteId}?from=${from}&to=${to}`)).json();
-            this.loading = false;
+            const from = Date.parse(this.fromDate);
+            const to = Date.parse(this.toDate) + DAY - 1;
+            const compare = this.compare ? `&compare=${this.compare}` : '';
+            this.data = await (await fetch(`${this.apiUrl}/ecommerce/${this.siteId}?from=${from}&to=${to}${compare}`)).json();
           } catch (e) {
             console.error(e);
-            this.loading = false;
           }
+          this.loading = false;
         },
-        formatCurrency(n) {
-          return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n);
+        // Conversion over all sessions of the period; orders without a visit count too
+        conversion(d) {
+          const sessions = (d?.channels || []).reduce((n, c) => n + c.sessions, 0);
+          return sessions > 0 ? (d.overview.orders / sessions) * 100 : null;
+        },
+        metrics() {
+          const o = this.data.overview || {};
+          const p = this.data.comparison?.overview;
+          const conv = this.conversion(this.data);
+          const prevConv = this.data.comparison && this.conversion(this.data.comparison);
+          return [
+            { label: 'Gross revenue', text: this.money(o.total_revenue || 0), delta: p && this.delta(o.total_revenue, p.total_revenue) },
+            { label: 'Orders', text: o.orders || 0, delta: p && this.delta(o.orders, p.orders) },
+            { label: 'Avg order', text: this.money(o.avg_order_value || 0), delta: p && this.delta(o.avg_order_value, p.avg_order_value) },
+            { label: 'Conversion rate', text: this.rate(conv), delta: p && conv !== null && prevConv !== null ? this.points(conv, prevConv) : '' },
+            { label: 'Discounts', text: this.money(o.discount || 0), delta: p && this.delta(o.discount, p.discount) },
+            { label: 'Abandoned carts', text: o.abandoned_carts || 0, delta: p && this.delta(o.abandoned_carts, p.abandoned_carts), lowerIsBetter: true },
+          ];
+        },
+        delta(now, before) {
+          if (!before) return '';
+          const pct = ((now - before) / before) * 100;
+          return `${pct < 0 ? '−' : '+'}${Math.abs(pct).toFixed(0)}% ${this.versus()}`;
+        },
+        points(now, before) {
+          const d = now - before;
+          return `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)} pts ${this.versus()}`;
+        },
+        versus() {
+          const c = this.data.comparison;
+          const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+          return c ? `vs ${day(c.from)} – ${day(c.to)}` : '';
+        },
+        note() {
+          const others = (this.data.currencies || []).slice(1).map((c) => `${c.orders} in ${c.currency}`);
+          return [
+            `Revenue is gross (before refunds), in ${this.data.currency || 'EUR'}.`,
+            others.length ? `Orders in other currencies count as orders but not in revenue (${others.join(', ')}).` : '',
+            'An order counts for the source of its visit on the same day; orders without a matching visit are listed as Unattributed. Compared periods are moved by whole weeks.',
+          ].filter(Boolean).join(' ');
+        },
+        rate(value) {
+          return value === null || value === undefined ? '–' : `${Number(value).toFixed(1)}%`;
+        },
+        money(n) {
+          return new Intl.NumberFormat('de-DE', { style: 'currency', currency: this.data.currency || 'EUR' }).format(n || 0);
         }
       }
     }
   </script>
   <style>
+    .toolbar { display: flex; gap: 1rem; margin-bottom: 2rem; align-items: center; flex-wrap: wrap; }
+    .site-name { color: white; font-size: 1.25rem; font-weight: 600; }
+    .controls { margin-left: auto; display: flex; gap: 0.75rem; flex-wrap: wrap; }
+    .range-group { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+    .range-btn, .date-input {
+      background: rgba(255,255,255,0.15);
+      color: white;
+      border: 1px solid rgba(255,255,255,0.2);
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.875rem;
+    }
+    .range-btn { cursor: pointer; transition: all 0.15s; }
+    .range-btn:hover, .range-btn.active { background: rgba(255,255,255,0.35); }
+    .date-input { color-scheme: dark; font-family: inherit; }
+    th.num { text-align: right; }
+    th.num, td.table-number { padding-left: 12px; white-space: nowrap; }
+    td.few { opacity: 0.5; }
+    .empty { font-size: 13px; color: #6e6e73; margin-top: 8px; }
     .btn-back {
       background: rgba(255,255,255,0.2);
       color: white;
