@@ -116,3 +116,6 @@ The request it came from is in `examples/requests.json`.
 The GA4 adapter sends events to Google from your server. Google receives your server's IP,
 not the visitor's, and the session ID as `client_id`. Data is still processed by Google;
 whether that needs consent or a data processing agreement depends on your use case.
+
+What to write in the privacy policy and the record of processing, with templates:
+[Privacy policy and records](../legal/).

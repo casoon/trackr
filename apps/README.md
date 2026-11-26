@@ -55,7 +55,7 @@ a site's history from Google Analytics 4 ([guide](../docs/guides/ga4-import.md))
 
 One worker with the pages as static assets, the API and a cron trigger. In
 `apps/dashboard/wrangler.toml`, set the worker `name`, the D1 `database_id` (from
-`wrangler d1 create trackr`) or a Hyperdrive binding (see [Postgres](#postgres)), and
+`wrangler d1 create trackr --jurisdiction eu`; the jurisdiction keeps the data in the EU and can only be set at creation) or a Hyperdrive binding (see [Postgres](#postgres)), and
 remove `DEMO_SITE_ID` unless one site should be public. Then:
 
 ```bash
