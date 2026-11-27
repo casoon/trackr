@@ -35,6 +35,13 @@ export interface ClientInfo {
   ip: string | null;
   ua: string;
   country?: string;
+  /** The visitor sent Global Privacy Control (`Sec-GPC: 1`). */
+  gpc?: boolean;
+}
+
+/** Whether the request carries Global Privacy Control (`Sec-GPC: 1`). */
+export function hasGpc(request: Request): boolean {
+  return request.headers.get("sec-gpc")?.trim() === "1";
 }
 
 /** Visitor data from the request headers (direct requests from the browser). */
@@ -46,17 +53,19 @@ export function clientFromRequest(
     ip: (config.clientIp ?? getClientIp)(request),
     ua: request.headers.get("user-agent") || "",
     country: getCountry(request, config.countryHeader),
+    gpc: hasGpc(request),
   };
 }
 
 /** Visitor data a forwarding server sent in the body's `client`. */
 export function clientFromBody(
-  client: { ip?: string; ua?: string; country?: string } = {},
+  client: { ip?: string; ua?: string; country?: string; gpc?: string } = {},
 ): ClientInfo {
   return {
     ip: client.ip || null,
     ua: client.ua || "",
     country: normalizeCountry(client.country),
+    gpc: client.gpc === "1",
   };
 }
 
@@ -130,4 +139,33 @@ export async function enrich(
     });
   }
   return result;
+}
+
+/**
+ * Applies `respectGpc` to a pageview: returns true when the request is handled (GPC was
+ * sent), after counting it without an identifier or dropping it.
+ */
+export async function handleGpc(
+  config: HandlerConfig,
+  client: ClientInfo,
+  event: TrackrEvent,
+): Promise<boolean> {
+  const mode = config.respectGpc ?? "count";
+  if (!client.gpc || mode === false) return false;
+  if (mode === "count" && event.type === "pageview" && config.storage.count) {
+    await config.storage.count({
+      siteId: event.siteId ?? "",
+      url: pathOf(event.url),
+      ts: event.ts,
+    });
+  }
+  return true;
+}
+
+function pathOf(url: string): string {
+  try {
+    return new URL(url, "http://localhost").pathname;
+  } catch {
+    return "/";
+  }
 }

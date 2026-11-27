@@ -20,6 +20,14 @@ The demo site id lives in `apps/dashboard/wrangler.toml` (`DEMO_SITE_ID`),
 `apps/dashboard/src/demo.ts` and `apps/api/seeds/demo_site.sql`. Without
 `DEMO_SITE_ID` no site is public.
 
+## Global Privacy Control
+
+A visitor whose browser sends `Sec-GPC: 1` is only counted: `daily_stats` gets one more
+page view (source `gpc`) for the page and day, with no row for the visit, no session ID and
+none of device, country or referrer. Orders keep their sums, but no order ID and no source.
+`TRACKR_GPC` sets the behaviour: `count` (default), `drop` (store nothing) or `off`
+(ignore the signal).
+
 ## Installation
 
 ### Docker (Node server, Postgres)

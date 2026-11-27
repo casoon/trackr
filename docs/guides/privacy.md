@@ -117,5 +117,11 @@ The GA4 adapter sends events to Google from your server. Google receives your se
 not the visitor's, and the session ID as `client_id`. Data is still processed by Google;
 whether that needs consent or a data processing agreement depends on your use case.
 
+Visitors who send Global Privacy Control (`Sec-GPC: 1`) are, by default, only counted
+(`respectGpc: "count"`): the handler calls `storage.count({ siteId, url, ts })` with the page
+path and stores nothing else; without `count` on the adapter the pageview is dropped.
+`respectGpc: "drop"` stores nothing, `false` ignores the signal. `createForwarder()` passes
+the signal on as `client.gpc` for a server in front of the portal.
+
 What to write in the privacy policy and the record of processing, with templates:
 [Privacy policy and records](../legal/).

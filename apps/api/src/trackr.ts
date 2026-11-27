@@ -1,5 +1,7 @@
 import type { HandlerConfig, StorageAdapter } from "@casoon/trackr";
 import type { TrackrStore } from "@casoon/trackr-store";
+import type { Bindings } from "./db";
+import { gpcMode } from "./db";
 
 /** Stores library events in the store's `events` table, details in `props`. */
 function storage(store: TrackrStore): StorageAdapter {
@@ -21,6 +23,7 @@ function storage(store: TrackrStore): StorageAdapter {
         },
       });
     },
+    count: (view) => store.countView(view.siteId, view.url, view.ts),
   };
 }
 
@@ -29,9 +32,13 @@ function storage(store: TrackrStore): StorageAdapter {
  * store: daily salts, sites with their domains and forwarding secrets. Every site in
  * the database is accepted from its own domains or with its secret.
  */
-export function handlerConfig(store: TrackrStore): HandlerConfig {
+export function handlerConfig(
+  store: TrackrStore,
+  env: Bindings,
+): HandlerConfig {
   return {
     storage: storage(store),
+    respectGpc: gpcMode(env),
     salt: (siteId, day) => store.salt(siteId, day),
     resolveSite: async (siteId) => {
       const site = await store.getSite(siteId);

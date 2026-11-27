@@ -306,6 +306,7 @@ describe.each(setups)("store on %s", (flavor, create) => {
       avg_duration: 14,
       live: 1,
       imported_days: 0,
+      gpc_views: 0,
     });
     expect(r.stats.timeseries).toEqual([
       { date: "2026-11-01", visitors: 2, pageviews: 3, source: "trackr" },
@@ -552,6 +553,7 @@ describe.each(setups)("store on %s", (flavor, create) => {
       sessions: before.overview.sessions + 12,
       pageviews: before.overview.pageviews + 20,
       imported_days: 1,
+      gpc_views: 0,
     });
     expect(s.timeseries.map((d) => [d.date, d.source])).toEqual([
       ["2026-10-30", "ga4"],

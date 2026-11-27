@@ -10,7 +10,15 @@ export type Bindings = DemoEnv & {
   HYPERDRIVE?: Hyperdrive;
   /** Node server: one long-lived store with its own pool; takes precedence over both */
   STORE?: TrackrStore;
+  /** What to do with Global Privacy Control (`Sec-GPC: 1`): `count` (default), `drop` or `off` */
+  TRACKR_GPC?: string;
 };
+
+/** The `TRACKR_GPC` setting as the library's `respectGpc`. */
+export function gpcMode(env: Bindings): "count" | "drop" | false {
+  const value = env.TRACKR_GPC?.trim().toLowerCase();
+  return value === "drop" ? "drop" : value === "off" ? false : "count";
+}
 
 /** Hono environment of every route: the bindings, the request's store and the signed-in user. */
 export type AppEnv = {

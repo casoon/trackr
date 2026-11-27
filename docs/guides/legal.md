@@ -29,6 +29,7 @@ your setup: the hosting, who runs the portal, and which ways of sending events y
 | Page (path and query, known personal parameters removed), referrer host, UTM parameters, country (from the hosting's IP lookup header), device class, browser, OS, visible seconds per page, custom events and their properties | Raw events | The site's retention, 60 days by default |
 | Orders: products, prices, quantities, order ID, revenue, code, discount, source of the visit | Raw e-commerce events | The site's retention |
 | Daily totals per page, source, country, device, event, campaign, product and code | Database | Until the site is deleted |
+| Visitors who send Global Privacy Control: a count per page and day, no session ID and none of the data above | Daily totals | Until the site is deleted |
 
 Nothing is stored on the visitor's device: trackr sets no cookies and uses neither
 `localStorage` nor `sessionStorage`. Details of what is removed: [Privacy](../privacy/).
@@ -54,6 +55,18 @@ trackr does neither. The European Data Protection Board reads the ePrivacy rule 
 broadly (Guidelines 2/2023): it also counts a request that a script makes the browser send.
 German supervisory authorities have not followed this in practice so far, but it is an open
 point. Whether you ask for consent anyway is your decision.
+
+**Global Privacy Control:** a visitor whose browser sends `Sec-GPC: 1` is treated as having
+objected to the analysis (Art. 21(5) GDPR allows objecting by automated means; whether the
+signal counts as one is not settled, but it is binding in California). By default
+(`TRACKR_GPC=count`) such a visit is only counted: one more page view for the page and day,
+with no session ID, device, country, referrer or campaign, and no row for the visit. An
+order from such a visitor keeps its sums (revenue, products, code), but no order ID and no
+source. With `TRACKR_GPC=drop` nothing is stored; `TRACKR_GPC=off` ignores the signal.
+Whether counting honours the objection is for you or your lawyer to judge; `drop` is the
+cautious choice. A shop's own server passes the signal through the
+[Astro integration](../astro/) and `createForwarder()`; Zaraz does not give a component the
+request headers, so use Zaraz's own consent settings there.
 
 **Objection and requests:** trackr cannot find the data of a single visitor, because it
 stores no IP and no ID that lasts beyond a day (Art. 11 GDPR). trackr has no built-in

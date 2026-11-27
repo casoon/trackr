@@ -181,6 +181,12 @@ export interface TrackrStore {
   insertEvent(event: NewEvent): Promise<void>;
   insertEcommerceEvent(event: NewEcommerceEvent): Promise<void>;
   /**
+   * Counts a pageview of a visitor who sent Global Privacy Control straight into the
+   * day's totals (daily_stats, source 'gpc'): the page path and a count, no row per
+   * visit and no identifier of any kind.
+   */
+  countView(siteId: string, url: string, ts: number): Promise<void>;
+  /**
    * The secret salt of a site for a UTC day (`YYYY-MM-DD`), created on first use.
    * Creating one deletes the salts of all days before it. Fits `HandlerConfig.salt`.
    */
@@ -584,6 +590,33 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
         .execute();
     },
 
+    async countView(siteId, url, ts) {
+      const day = dayOf(ts);
+      for (const [dimension, value] of [
+        ["total", ""],
+        ["page", url],
+      ] as const) {
+        await db
+          .insertInto("daily_stats")
+          .values({
+            site_id: siteId,
+            day,
+            dimension,
+            value,
+            source: "gpc",
+            pageviews: 1,
+          })
+          .onConflict((oc) =>
+            oc
+              .columns(["site_id", "day", "dimension", "value", "source"])
+              .doUpdateSet((eb) => ({
+                pageviews: eb("daily_stats.pageviews", "+", 1),
+              })),
+          )
+          .execute();
+      }
+    },
+
     async salt(siteId, day) {
       const created = await db
         .insertInto("salts")
@@ -734,6 +767,16 @@ async function readStats(
     ...imported.days.map((d) => ({ ...d, source: "ga4" })),
   ].sort((a, b) => a.date.localeCompare(b.date));
   parts.push(imported);
+  // Pageviews of visitors with Global Privacy Control, counted without an identifier:
+  // only in the totals and pages, never in the time series
+  const gpc = await readDaily(
+    db,
+    siteId,
+    dayOf(range.from),
+    dayOf(range.to),
+    "gpc",
+  );
+  parts.push(gpc);
 
   const total = (key: keyof Omit<Part, "days" | "values">) =>
     parts.reduce((n, p) => n + p[key], 0);
@@ -796,6 +839,7 @@ async function readStats(
       avg_duration: avg(total("durationSum"), durationCount),
       live: Number(live.rows[0].count) || 0,
       imported_days: imported.days.length,
+      gpc_views: gpc.pageviews,
     },
     timeseries,
     top_pages: top("page", 10).map((r) => ({

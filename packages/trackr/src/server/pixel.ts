@@ -1,6 +1,11 @@
 import type { HandlerConfig, TrackrEvent } from "../types.js";
 import { isBot } from "./bot.js";
-import { clientFromRequest, enrich, resolveSite } from "./context.js";
+import {
+  clientFromRequest,
+  enrich,
+  handleGpc,
+  resolveSite,
+} from "./context.js";
 import { applyPrivacy, resolvePrivacyConfig } from "./privacy.js";
 
 /**
@@ -87,12 +92,9 @@ export function createPixelHandler(
         },
         privacy,
       );
-      event = await enrich(
-        event,
-        clientFromRequest(request, config),
-        config,
-        Boolean(privacy.anonymizeIp),
-      );
+      const client = clientFromRequest(request, config);
+      if (await handleGpc(config, client, event)) return gifResponse();
+      event = await enrich(event, client, config, Boolean(privacy.anonymizeIp));
 
       await config.storage.save(event);
     } catch {

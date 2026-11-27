@@ -124,6 +124,7 @@ describe("Analytics reads on D1", () => {
       avg_duration: 20,
       live: 0,
       imported_days: 0,
+      gpc_views: 0,
     });
     expect(body.timeseries).toEqual([
       { date: "2026-10-01", visitors: 1, pageviews: 2, source: "trackr" },
@@ -543,5 +544,90 @@ describe("Analytics reads on D1", () => {
       to: T0 - 6 * DAY,
       overview: { orders: 1, total_revenue: 10 },
     });
+  });
+
+  it("counts visitors with Global Privacy Control without an identifier", async () => {
+    const gpc = { "Sec-GPC": "1", "User-Agent": "Mozilla/5.0 Firefox/130.0" };
+    await pageview("/guide?utm_source=x&email=a@b.de", T0, {}, gpc);
+    await pageview("/guide", T0 + 1000, {}, gpc);
+    await pageview("/other", T0 + 2000);
+
+    const db = getTestDb();
+    // No row per visit for the GPC visitors, only the day's counters
+    const events = await db
+      .prepare("SELECT url, session_id FROM events ORDER BY ts")
+      .all<{ url: string; session_id: string | null }>();
+    expect(events.results.map((e) => e.url)).toEqual(["/other"]);
+    const counters = await db
+      .prepare(
+        "SELECT dimension, value, pageviews, visitors, sessions FROM daily_stats WHERE source = 'gpc' ORDER BY dimension",
+      )
+      .all();
+    expect(counters.results).toEqual([
+      {
+        dimension: "page",
+        value: "/guide",
+        pageviews: 2,
+        visitors: 0,
+        sessions: 0,
+      },
+      { dimension: "total", value: "", pageviews: 2, visitors: 0, sessions: 0 },
+    ]);
+
+    const stats = await (
+      await getAt(T0 + 5000, `/stats/${DEMO_SITE_ID}${range}`)
+    ).json();
+    expect(stats.overview).toMatchObject({
+      pageviews: 3,
+      visitors: 1,
+      gpc_views: 2,
+    });
+    expect(stats.top_pages.map((p: { url: string }) => p.url).sort()).toEqual([
+      "/guide",
+      "/other",
+    ]);
+  });
+
+  it("keeps only sums of GPC orders and drops everything in drop mode", async () => {
+    const gpc = {
+      "Sec-GPC": "1",
+      "User-Agent": "Mozilla/5.0 Firefox/130.0",
+      "CF-Connecting-IP": "203.0.113.9",
+    };
+    const body = (id: string) => ({
+      siteId: DEMO_SITE_ID,
+      event_type: "purchase",
+      order_id: id,
+      revenue: 40,
+      ts: T0,
+    });
+    // The visit is dropped, so the order has no source; its order ID is not stored
+    expect(
+      (await at(T0, () => post("/ecommerce/track", body("g1"), gpc))).status,
+    ).toBe(200);
+    const row = await getTestDb()
+      .prepare("SELECT order_id, source, revenue FROM ecommerce_events")
+      .first();
+    expect(row).toEqual({ order_id: null, source: null, revenue: 40 });
+
+    const drop = await at(T0, () =>
+      app.fetch(
+        new Request("http://localhost/ecommerce/track", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://trackr.casoon.de",
+            ...gpc,
+          },
+          body: JSON.stringify(body("g2")),
+        }),
+        { ...demoEnv(), TRACKR_GPC: "drop" },
+      ),
+    );
+    expect(drop.status).toBe(200);
+    const n = await getTestDb()
+      .prepare("SELECT COUNT(*) AS n FROM ecommerce_events")
+      .first<{ n: number }>();
+    expect(n?.n).toBe(1);
   });
 });

@@ -3,7 +3,7 @@
 // together with what only it can see: the visitor's IP, User-Agent and country.
 // The portal trusts that data only with the site's forwarding secret.
 
-import { getClientIp, getCountry } from "./context.js";
+import { getClientIp, getCountry, hasGpc } from "./context.js";
 
 export interface ForwarderConfig {
   /** Collect endpoint of the portal, e.g. `https://trackr.example.com/collect`. */
@@ -62,6 +62,7 @@ export function createForwarder(
         ...(ip && { ip }),
         ua: request.headers.get("user-agent") ?? "",
         ...(country && { country }),
+        ...(hasGpc(request) && { gpc: "1" }),
       },
     };
 

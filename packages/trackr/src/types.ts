@@ -26,6 +26,12 @@ export interface TrackrConfig {
 export interface StorageAdapter {
   save(event: TrackrEvent): Promise<void>;
   saveBatch?(events: TrackrEvent[]): Promise<void>;
+  /**
+   * Counts one pageview of a visitor who sent `Sec-GPC: 1` (`respectGpc: "count"`): only
+   * the site, the page path and the time; no session ID, device, country or referrer.
+   * Without it, such pageviews are dropped.
+   */
+  count?(view: { siteId: string; url: string; ts: number }): Promise<void>;
   query?(options: QueryOptions): Promise<TrackrEvent[]>;
 }
 
@@ -86,4 +92,11 @@ export interface HandlerConfig {
   clientIp?: (request: Request) => string | null;
   /** Header with the visitor's ISO country code, or `false` for none. Default `cf-ipcountry`. */
   countryHeader?: string | false;
+  /**
+   * What to do with a visitor who sends Global Privacy Control (`Sec-GPC: 1`):
+   * `"count"` (default) only counts the pageview without any identifier (`storage.count`),
+   * `"drop"` stores nothing, `false` ignores the signal. From a forwarding server the
+   * signal is `client.gpc` (`createForwarder()` sets it).
+   */
+  respectGpc?: "count" | "drop" | false;
 }

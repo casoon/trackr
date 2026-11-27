@@ -34,7 +34,12 @@ const MAX_PROP_KEYS = 50;
 const MAX_STRING_LENGTH = 512;
 const MAX_URL_LENGTH = 2048;
 const MAX_NAME_LENGTH = 255;
-const CLIENT_LIMITS: Record<string, number> = { ip: 64, ua: 1024, country: 8 };
+const CLIENT_LIMITS: Record<string, number> = {
+  ip: 64,
+  ua: 1024,
+  country: 8,
+  gpc: 1,
+};
 
 export function validateEvent(
   body: unknown,

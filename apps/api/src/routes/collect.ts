@@ -10,6 +10,8 @@ const collect = new Hono<AppEnv>();
  * domain of the site) or forwarded by a server with `Authorization: Bearer <secret>`
  * and the visitor's data in `client` (createForwarder from @casoon/trackr/server).
  */
-collect.post("/", (c) => createHandler(handlerConfig(c.var.store))(c.req.raw));
+collect.post("/", (c) =>
+  createHandler(handlerConfig(c.var.store, c.env))(c.req.raw),
+);
 
 export default collect;

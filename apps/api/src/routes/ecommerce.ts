@@ -8,7 +8,7 @@ import {
 import type { Site } from "@casoon/trackr-store";
 import { type Context, Hono } from "hono";
 import { mayRead } from "../auth";
-import type { AppEnv } from "../db";
+import { type AppEnv, gpcMode } from "../db";
 
 interface EcommerceEvent {
   siteId: string;
@@ -28,7 +28,7 @@ interface EcommerceEvent {
   /** UTM parameters the shop kept itself; take precedence over the visit's source */
   utm?: { source?: string; medium?: string; campaign?: string };
   /** The visitor, from a server with the secret (as in forwarding mode) */
-  client?: { ip?: string; ua?: string };
+  client?: { ip?: string; ua?: string; gpc?: string };
   props?: Record<string, unknown>;
   ts: number;
 }
@@ -139,24 +139,35 @@ ecommerce.post("/track", async (c) => {
     }
 
     const { utm, client, coupon, discount, ...fields } = eventData;
+    const forwarded = c.req.header("Authorization") !== undefined;
+    const gpc = forwarded
+      ? client?.gpc === "1"
+      : c.req.header("Sec-GPC")?.trim() === "1";
+    const mode = gpcMode(c.env);
+    if (gpc && mode === "drop") return c.json({ ok: true });
+    // With Global Privacy Control only the sums are kept: no order ID and no source
+    const counted = gpc && mode === "count";
     await c.var.store.insertEcommerceEvent({
       site_id: site.id,
       ...fields,
+      ...(counted && { order_id: undefined }),
       coupon: text(coupon, 64),
       discount:
         typeof discount === "number" && discount > 0 ? discount : undefined,
-      source: await visitSource(
-        c,
-        site.id,
-        eventData.ts,
-        utm,
-        c.req.header("Authorization") !== undefined
-          ? { ip: client?.ip ?? null, ua: client?.ua ?? "" }
-          : {
-              ip: getClientIp(c.req.raw),
-              ua: c.req.header("User-Agent") ?? "",
-            },
-      ),
+      source: counted
+        ? null
+        : await visitSource(
+            c,
+            site.id,
+            eventData.ts,
+            utm,
+            c.req.header("Authorization") !== undefined
+              ? { ip: client?.ip ?? null, ua: client?.ua ?? "" }
+              : {
+                  ip: getClientIp(c.req.raw),
+                  ua: c.req.header("User-Agent") ?? "",
+                },
+          ),
     });
 
     return c.json({ ok: true });

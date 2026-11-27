@@ -74,6 +74,13 @@ const apiUrl = API_URL;
       >
       </p>
 
+      <p
+        class="demo-note glass-frosted"
+        x-show="stats.overview?.gpc_views > 0"
+        x-text="`${stats.overview?.gpc_views} of the page views come from visitors with Global Privacy Control. They are counted without any identifier, so they appear in the page views and top pages, but not in visitors, sessions, sources or the time series.`"
+      >
+      </p>
+
       <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
         <a href="/sources/" class="btn-nav">📊 Traffic Sources</a>
         <a href="/behavior/" class="btn-nav">🎯 User Behavior</a>

@@ -5,6 +5,7 @@ import {
   clientFromBody,
   clientFromRequest,
   enrich,
+  handleGpc,
   resolveSite,
 } from "./context.js";
 import { secretMatches } from "./forward.js";
@@ -20,7 +21,7 @@ interface RawEvent {
   referrer?: string;
   utm?: Record<string, string>;
   props?: Record<string, string | number | boolean>;
-  client?: { ip?: string; ua?: string; country?: string };
+  client?: { ip?: string; ua?: string; country?: string; gpc?: string };
 }
 
 const json = (body: unknown, status: number) =>
@@ -97,6 +98,7 @@ export function createHandler(
         },
         privacy,
       );
+      if (await handleGpc(config, client, event)) return new Response("OK");
       event = await enrich(event, client, config, Boolean(privacy.anonymizeIp));
 
       await config.storage.save(event);
@@ -131,6 +133,7 @@ export {
   type ClientInfo,
   getClientIp,
   getCountry,
+  hasGpc,
   hostAllowed,
   requestHost,
 } from "./context.js";

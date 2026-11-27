@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { isBot } from "../src/server/bot.js";
-import { createHandler } from "../src/server/index.js";
+import {
+  createForwarder,
+  createHandler,
+  hashSecret,
+} from "../src/server/index.js";
 import type { TrackrEvent } from "../src/types.js";
 
 // isBot is tested directly, User-Agent detection through createHandler.
@@ -188,5 +192,128 @@ describe("isBot", () => {
         ),
       ),
     ).toBe(false);
+  });
+});
+
+describe("createHandler — Global Privacy Control", () => {
+  const event = { type: "pageview", url: "/p?id=1", ts: Date.now() };
+  const gpcRequest = (body: unknown, headers: Record<string, string> = {}) =>
+    new Request("https://example.com/collect", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "user-agent": CHROME_UA,
+        "sec-gpc": "1",
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
+
+  function setup(respectGpc?: "count" | "drop" | false) {
+    const saved: TrackrEvent[] = [];
+    const counted: { siteId: string; url: string; ts: number }[] = [];
+    const handler = createHandler({
+      respectGpc,
+      salt: async () => "salt",
+      storage: {
+        save: async (e) => {
+          saved.push(e);
+        },
+        count: async (v) => {
+          counted.push(v);
+        },
+      },
+    });
+    return { handler, saved, counted };
+  }
+
+  it("counts the page path only by default", async () => {
+    const { handler, saved, counted } = setup();
+    expect((await handler(gpcRequest(event))).status).toBe(200);
+    expect(saved).toEqual([]);
+    expect(counted).toEqual([{ siteId: "", url: "/p", ts: event.ts }]);
+  });
+
+  it("does not count custom events, and counts nothing in drop mode", async () => {
+    const a = setup();
+    await a.handler(gpcRequest({ ...event, type: "event", name: "click" }));
+    expect(a.counted).toEqual([]);
+    const b = setup("drop");
+    await b.handler(gpcRequest(event));
+    expect(b.saved).toEqual([]);
+    expect(b.counted).toEqual([]);
+  });
+
+  it("stores normally when ignored or without the signal", async () => {
+    const a = setup(false);
+    await a.handler(gpcRequest(event));
+    const b = setup();
+    await b.handler(gpcRequest(event, { "sec-gpc": "0" }));
+    expect(a.saved).toHaveLength(1);
+    expect(b.saved).toHaveLength(1);
+    expect(a.counted.length + b.counted.length).toBe(0);
+  });
+
+  it("follows the signal a forwarding server passes in client.gpc", async () => {
+    const saved: TrackrEvent[] = [];
+    const counted: unknown[] = [];
+    const handler = createHandler({
+      salt: async () => "salt",
+      resolveSite: async () => ({
+        id: "s",
+        domains: ["example.com"],
+        forwardSecrets: [await hashSecret("secret")],
+      }),
+      storage: {
+        save: async (e) => {
+          saved.push(e);
+        },
+        count: async (v) => {
+          counted.push(v);
+        },
+      },
+    });
+    const forwarded = (gpc?: string) =>
+      handler(
+        new Request("https://example.com/collect", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer secret",
+          },
+          body: JSON.stringify({
+            ...event,
+            siteId: "s",
+            client: { ua: CHROME_UA, ...(gpc && { gpc }) },
+          }),
+        }),
+      );
+    expect((await forwarded("1")).status).toBe(200);
+    expect(saved).toEqual([]);
+    expect(counted).toHaveLength(1);
+    expect((await forwarded()).status).toBe(200);
+    expect(saved).toHaveLength(1);
+  });
+
+  it("createForwarder passes the signal on", async () => {
+    let sent: { client: Record<string, string> } | undefined;
+    const forward = createForwarder({
+      endpoint: "https://portal.example/collect",
+      secret: "secret",
+      fetch: async (_url, init) => {
+        sent = JSON.parse(String(init?.body));
+        return new Response("OK");
+      },
+    });
+    const request = (headers: Record<string, string>) =>
+      new Request("https://example.com/api/track", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(event),
+      });
+    await forward(request({ "sec-gpc": "1" }));
+    expect(sent?.client.gpc).toBe("1");
+    await forward(request({}));
+    expect(sent?.client.gpc).toBeUndefined();
   });
 });
