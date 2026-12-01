@@ -5,7 +5,7 @@ import type { Database } from "./schema.js";
 // Daily totals (daily_stats) and the raw queries that count the same way.
 //
 // Definitions, shared by the raw queries, the SQLite rollup below and the Postgres
-// function trackr_rollup in migrations/postgres/0009_engagement.sql (change them together):
+// function trackr_rollup in migrations/postgres/0014_bot_and_quality.sql (change them together):
 //   visitor   distinct session ID (daily salted hash); an event without one counts alone
 //   session   events of one visitor with gaps of at most 30 minutes, with at least one pageview
 //   engaged   session with 2+ pageviews, a custom event, or more than 10 visible seconds
@@ -19,9 +19,16 @@ export const DAY_MS = 86_400_000;
 export const SESSION_GAP_MS = 1_800_000;
 const TAB = "\t";
 
+/** Raw event retention starts on a UTC day boundary. */
+export function rawDataStart(now: number, retentionDays: number): number {
+  return Math.floor(now / DAY_MS) * DAY_MS - retentionDays * DAY_MS;
+}
+
 /** Dimensions besides 'total', 'event' and 'source'; values come from pageview rows. */
 export const DIMENSIONS = [
   "page",
+  "host",
+  "host_page",
   "referrer",
   "country",
   "device",
@@ -41,6 +48,10 @@ function dimensionValue(
   switch (dimension) {
     case "page":
       return sql`url`;
+    case "host":
+      return sql`host`;
+    case "host_page":
+      return sql`host || ${sql.lit(TAB)} || url`;
     case "referrer":
       return sql`COALESCE(referrer, 'direct')`;
     case "country":
@@ -85,11 +96,14 @@ export function sessionCtes(
   h: SqlHelpers,
   siteId: string,
   window: RawBuilder<unknown>,
+  resetAtDay = false,
 ): RawBuilder<unknown> {
+  const dayKey = resetAtDay ? sql` || ':' || ${h.day("ts")}` : sql``;
   return sql`
     ev AS (
-      SELECT id, ts, type, name, url, referrer, props,
-        COALESCE(session_id, 'e' || CAST(id AS TEXT)) AS vk,
+      SELECT id, ts, type, name, url, host, referrer, props,
+        COALESCE(page_path, url) AS page_path, content_group, intent, interest_score, is_key_event, business_relevant,
+        COALESCE(session_id, 'e' || CAST(id AS TEXT))${dayKey} AS vk,
         CASE WHEN type = 'engagement' THEN ${h.jsonInteger("props", "seconds")} END AS eng
       FROM events
       WHERE site_id = ${siteId} AND ${window}
@@ -108,13 +122,14 @@ export function sessionCtes(
       SELECT vk, sn,
         SUM(CASE WHEN type = 'pageview' THEN 1 ELSE 0 END) AS pages,
         SUM(CASE WHEN type = 'event' THEN 1 ELSE 0 END) AS events,
+        SUM(is_key_event) AS session_key_events,
         COALESCE(SUM(eng), 0) AS seconds
       FROM numbered GROUP BY vk, sn
       HAVING SUM(CASE WHEN type = 'pageview' THEN 1 ELSE 0 END) > 0
     ),
     landing AS (
-      SELECT vk, sn, referrer, props FROM (
-        SELECT vk, sn, referrer, props,
+      SELECT vk, sn, ts, host, url, referrer, props, page_path, content_group, intent, interest_score FROM (
+        SELECT vk, sn, ts, host, url, referrer, props, page_path, content_group, intent, interest_score,
           ROW_NUMBER() OVER (PARTITION BY vk, sn ORDER BY ts, id) AS rn
         FROM pv
       ) f WHERE rn = 1
@@ -149,7 +164,7 @@ function dimensionRows(h: SqlHelpers): RawBuilder<unknown> {
   );
   return sql`
     SELECT d.dimension,
-      CASE WHEN type = 'engagement' AND d.dimension <> 'page' THEN NULL
+      CASE WHEN type = 'engagement' AND d.dimension NOT IN ('page', 'host', 'host_page') THEN NULL
         ELSE CASE d.dimension ${cases} END END AS value,
       vk, type, eng
     FROM numbered CROSS JOIN (SELECT column1 AS dimension FROM (VALUES ${names}) v) d
@@ -163,6 +178,49 @@ const DIMENSION_AGGREGATES = sql`
   COALESCE(SUM(eng), 0) AS duration_sum,
   SUM(CASE WHEN type = 'pageview' THEN 1 ELSE 0 END) AS duration_count`;
 
+/** Entry counts at the first pageview and host changes at the destination pageview. */
+function navigationRows(from: number): RawBuilder<unknown> {
+  return sql`
+    SELECT 'landing_page' AS dimension, COALESCE(host, '') || ${sql.lit(TAB)} || url AS value,
+      COUNT(*) AS sessions, 0 AS events
+    FROM landing WHERE ts >= ${from} GROUP BY 2
+    UNION ALL
+    SELECT 'host_transition', from_host || ${sql.lit(TAB)} || host, 0, COUNT(*)
+    FROM (
+      SELECT ts, host, LAG(host) OVER (PARTITION BY vk, sn ORDER BY ts, id) AS from_host
+      FROM pv
+    ) steps
+    WHERE ts >= ${from} AND from_host <> host
+    GROUP BY 2`;
+}
+
+/** Session quality, attributed to the first pageview and grouped by its dimensions. */
+export function qualityRows(flavor: Flavor, from: number): RawBuilder<unknown> {
+  const h = helpers(flavor);
+  const array = sql.raw(
+    flavor === "postgres" ? "json_build_array" : "json_array",
+  );
+  return sql`
+    SELECT ${h.day("l.ts")} AS day,
+      CAST(${array}(l.host, ${h.jsonText("l.props", "country")}, l.referrer,
+        ${h.jsonText("l.props", "utm", "source")}, ${h.jsonText("l.props", "utm", "medium")}) AS TEXT) AS value,
+      COUNT(*) AS sessions,
+      SUM(s.pages) AS pageviews,
+      SUM(CASE WHEN ${NOT_ENGAGED} THEN 1 ELSE 0 END) AS bounces,
+      SUM(CASE WHEN s.pages = 1 AND s.seconds = 0 THEN 1 ELSE 0 END) AS events,
+      SUM(s.seconds) AS duration_sum
+    FROM sess s JOIN landing l ON l.vk = s.vk AND l.sn = s.sn
+    WHERE l.ts >= ${from}
+    GROUP BY 1, 2`;
+}
+
+type ReportDimension =
+  | Dimension
+  | "channel"
+  | "event"
+  | "landing_page"
+  | "host_transition";
+
 /** Totals, days and dimension values of one part of a range (raw or daily). */
 export interface Part {
   visitors: number;
@@ -175,7 +233,7 @@ export interface Part {
   days: { date: string; visitors: number; pageviews: number }[];
   values: {
     /** 'channel' only in imports: a channel group computed by the source */
-    dimension: Dimension | "source" | "channel" | "event";
+    dimension: ReportDimension | "source";
     value: string;
     visitors: number;
     sessions: number;
@@ -218,8 +276,18 @@ export async function readRaw(
 ): Promise<Part> {
   const h = helpers(flavor);
   const ctes = sessionCtes(h, siteId, sql`ts >= ${from} AND ts <= ${to}`);
-  const [totals, days, values, sources, events] = await Promise.all([
-    sql<Row>`
+  // Look back to the start of the first UTC day so clipping the date range does not
+  // turn an ongoing session into a new entry or hide a host change at the boundary.
+  const firstDay = Math.floor(from / DAY_MS) * DAY_MS;
+  const navigationCtes = sessionCtes(
+    h,
+    siteId,
+    sql`ts >= ${firstDay} AND ts <= ${to}`,
+    true,
+  );
+  const [totals, days, values, sources, events, navigation] = await Promise.all(
+    [
+      sql<Row>`
       WITH ${ctes}
       SELECT
         (SELECT COUNT(DISTINCT vk) FROM pv) AS visitors,
@@ -229,28 +297,34 @@ export async function readRaw(
         (SELECT COUNT(*) FROM numbered WHERE type = 'event') AS events,
         (SELECT COALESCE(SUM(seconds), 0) FROM sess) AS duration_sum,
         (SELECT COUNT(*) FROM sess) AS duration_count`.execute(db),
-    sql<Row>`
+      sql<Row>`
       WITH ${ctes}
       SELECT ${h.day("ts")} AS date, COUNT(DISTINCT vk) AS visitors, COUNT(*) AS pageviews
       FROM pv GROUP BY 1 ORDER BY 1`.execute(db),
-    sql<Row>`
+      sql<Row>`
       WITH ${ctes}, dims AS (${dimensionRows(h)})
       SELECT dimension, value, ${DIMENSION_AGGREGATES}, 0 AS sessions, 0 AS bounces, 0 AS events
       FROM dims WHERE value IS NOT NULL GROUP BY dimension, value
       HAVING SUM(CASE WHEN type = 'pageview' THEN 1 ELSE 0 END) > 0`.execute(
-      db,
-    ),
-    sql<Row>`
+        db,
+      ),
+      sql<Row>`
       WITH ${ctes}
       SELECT 'source' AS dimension, value, visitors, sessions, bounces,
         0 AS pageviews, 0 AS events, 0 AS duration_sum, 0 AS duration_count
       FROM (${sourceRows(h)}) s`.execute(db),
-    sql<Row>`
+      sql<Row>`
       WITH ${ctes}
       SELECT 'event' AS dimension, value, visitors, events, 0 AS sessions, 0 AS bounces,
         0 AS pageviews, 0 AS duration_sum, 0 AS duration_count
       FROM (${eventRows()}) e`.execute(db),
-  ]);
+      sql<Row>`
+      WITH ${navigationCtes}
+      SELECT dimension, value, sessions, events, 0 AS visitors, 0 AS pageviews,
+        0 AS bounces, 0 AS duration_sum, 0 AS duration_count
+      FROM (${navigationRows(from)}) n`.execute(db),
+    ],
+  );
   const t = totals.rows[0];
   return {
     visitors: Number(t.visitors),
@@ -265,7 +339,12 @@ export async function readRaw(
       visitors: Number(r.visitors),
       pageviews: Number(r.pageviews),
     })),
-    values: toValues([...values.rows, ...sources.rows, ...events.rows]),
+    values: toValues([
+      ...values.rows,
+      ...sources.rows,
+      ...events.rows,
+      ...navigation.rows,
+    ]),
   };
 }
 
@@ -306,7 +385,7 @@ export async function readDaily(
       SELECT dimension, value, SUM(visitors) AS visitors, SUM(sessions) AS sessions,
         SUM(pageviews) AS pageviews, SUM(bounces) AS bounces, SUM(events) AS events,
         SUM(duration_sum) AS duration_sum, SUM(duration_count) AS duration_count
-      FROM daily_stats WHERE ${where} AND dimension <> 'total'
+      FROM daily_stats WHERE ${where} AND dimension NOT IN ('total', 'quality')
       GROUP BY dimension, value`.execute(db),
   ]);
   const sum = (key: string) =>
@@ -359,7 +438,7 @@ export async function rollup(
     .where("day", "=", day)
     .where("source", "=", "trackr")
     .execute();
-  // Four terms in the compound SELECT: D1 allows at most five
+  // D1 allows at most five terms in the compound SELECT.
   await sql`
     INSERT INTO daily_stats (site_id, day, dimension, value, source, visitors, sessions,
                              pageviews, bounces, events, duration_sum, duration_count)
@@ -384,7 +463,16 @@ export async function rollup(
     FROM (${sourceRows(h)}) s
     UNION ALL
     SELECT ${siteId}, ${day}, 'event', value, 'trackr', visitors, 0, 0, 0, events, 0, 0
-    FROM (${eventRows()}) e`.execute(db);
+    FROM (${eventRows()}) e
+    UNION ALL
+    SELECT ${siteId}, ${day}, dimension, value, 'trackr', 0, sessions, pageviews, bounces, events, duration_sum, 0
+    FROM (
+      SELECT dimension, value, sessions, 0 AS pageviews, 0 AS bounces, events, 0 AS duration_sum
+      FROM (${navigationRows(d0)}) n
+      UNION ALL
+      SELECT 'quality', value, sessions, pageviews, bounces, events, duration_sum
+      FROM (${qualityRows(flavor, d0)}) q
+    ) reports`.execute(db);
 }
 
 /** One imported daily_stats row; counts left out are 0. */

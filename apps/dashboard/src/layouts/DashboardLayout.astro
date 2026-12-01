@@ -37,13 +37,12 @@ const { title, bare = false } = Astro.props;
         })();
       </script>
     )}
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <style is:inline>
       * { box-sizing: border-box; margin: 0; padding: 0; }
 
       body {
         font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        background: #f8f8f6;
         background-attachment: fixed;
         min-height: 100vh;
         color: #1d1d1f;
@@ -314,7 +313,7 @@ const { title, bare = false } = Astro.props;
         font-size: 14px;
         line-height: 1.5;
       }
-      .demo-note a { color: #4c3a9e; font-weight: 600; }
+      .demo-note a { color: #0f766e; font-weight: 600; }
 
       [x-cloak] { display: none !important; }
       .sr-only {
@@ -332,7 +331,7 @@ const { title, bare = false } = Astro.props;
       .header-link {
         font: inherit;
         font-size: 14px;
-        color: #4c3a9e;
+        color: #0f766e;
         font-weight: 600;
         background: none;
         border: none;

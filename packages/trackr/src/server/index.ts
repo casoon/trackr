@@ -1,11 +1,14 @@
 import type { HandlerConfig, SiteInfo, TrackrEvent } from "../types.js";
-import { isBot, isBotUserAgent } from "./bot.js";
+import { handleBot } from "./bot.js";
 import {
   type ClientInfo,
   clientFromBody,
   clientFromRequest,
   enrich,
+  eventHost,
   handleGpc,
+  pageUrlHost,
+  requestHost,
   resolveSite,
 } from "./context.js";
 import { secretMatches } from "./forward.js";
@@ -13,8 +16,9 @@ import { applyPrivacy, resolvePrivacyConfig } from "./privacy.js";
 import { validateEvent } from "./validate.js";
 
 interface RawEvent {
-  type: "pageview" | "event";
+  type: TrackrEvent["type"];
   url: string;
+  host?: string;
   ts: number;
   siteId?: string;
   name?: string;
@@ -70,13 +74,7 @@ export function createHandler(
           return json({ error: "Unknown site or invalid secret" }, 403);
         }
         client = clientFromBody(raw.client);
-        if (config.botFilter && isBotUserAgent(client.ua)) {
-          return new Response("OK");
-        }
       } else {
-        if (config.botFilter && isBot(request)) {
-          return new Response("OK");
-        }
         site = await resolveSite(config, raw.siteId, request, true);
         if (site === null) {
           return json({ error: "Unknown site or origin not allowed" }, 403);
@@ -84,12 +82,31 @@ export function createHandler(
         client = clientFromRequest(request, config);
       }
 
+      const claimedHost = raw.host ?? pageUrlHost(raw.url);
+      const host = eventHost(
+        authorization !== null
+          ? claimedHost
+          : (requestHost(request) ?? claimedHost),
+        site,
+      );
+      if (
+        await handleBot(
+          config,
+          client,
+          site?.id ?? "",
+          host,
+          authorization === null ? request : undefined,
+        )
+      ) {
+        return new Response("OK");
+      }
       const privacy = resolvePrivacyConfig(config.privacy);
       let event: TrackrEvent = applyPrivacy(
         {
           type: raw.type,
           name: raw.name,
           url: raw.url,
+          ...(host && { host }),
           referrer: raw.referrer,
           utm: raw.utm,
           props: raw.props,
@@ -128,6 +145,8 @@ export {
   type ChannelGroup,
   type ChannelInput,
   channelGroup,
+  type DetailedSource,
+  detailedSource,
 } from "./channel.js";
 export {
   type ClientInfo,

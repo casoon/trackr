@@ -1,0 +1,1 @@
+ALTER TABLE trackr_events ADD COLUMN IF NOT EXISTS host TEXT;

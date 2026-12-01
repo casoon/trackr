@@ -1,9 +1,15 @@
 import { createSecret, hashSecret } from "@casoon/trackr/server";
-import type { Role } from "@casoon/trackr-store";
+import {
+  parseSiteRules,
+  type Role,
+  siteRulePreset,
+} from "@casoon/trackr-store";
 import { Hono } from "hono";
 import { sameOrigin } from "../auth";
 import type { AppEnv } from "../db";
 import { createPassword, hashPassword } from "../password";
+import { costsAdmin } from "./costs";
+import { gscAdmin } from "./search-console";
 
 /**
  * Admin area: sites with their domains, forwarding secrets and short links, and accounts. Admins
@@ -18,6 +24,8 @@ admin.use("*", async (c, next) => {
   await next();
 });
 admin.on(["POST", "PATCH", "DELETE"], "*", sameOrigin);
+admin.route("/sites/:id/gsc", gscAdmin);
+admin.route("/sites/:id/costs", costsAdmin);
 
 /** A bare host name: lower case, without scheme, port or path. */
 function hostName(value: unknown): string | null {
@@ -66,10 +74,11 @@ admin.get("/sites", async (c) => {
   const sites = await store.listSites();
   const details = await Promise.all(
     sites.map(async ({ id }) => {
-      const [site, secrets, links] = await Promise.all([
+      const [site, secrets, links, gsc] = await Promise.all([
         store.getSite(id),
         store.listSecrets(id),
         store.listLinks(id),
+        store.gscPublicConfig(id),
       ]);
       return (
         site && {
@@ -80,6 +89,7 @@ admin.get("/sites", async (c) => {
           retention_days: site.retention_days,
           secrets,
           links,
+          gsc,
           demo: site.id === c.env.DEMO_SITE_ID,
         }
       );
@@ -102,13 +112,46 @@ admin.post("/sites", async (c) => {
       400,
     );
   }
+  const preset =
+    input.preset === undefined ? undefined : siteRulePreset(input.preset);
+  if (input.preset !== undefined && !preset)
+    return c.json({ error: "Unknown rule preset" }, 400);
   const id = crypto.randomUUID();
   try {
     await c.var.store.createSite({ id, name, domain, retention_days: days });
   } catch {
     return c.json({ error: "A site with this domain exists" }, 409);
   }
+  if (preset) {
+    try {
+      await c.var.store.setSiteRules(id, preset);
+    } catch (error) {
+      await c.var.store.deleteSite(id);
+      throw error;
+    }
+  }
   return c.json({ id }, 201);
+});
+
+admin.get("/sites/:id/rules", async (c) => {
+  const id = c.req.param("id");
+  const store = c.var.store;
+  if (!(await store.getSite(id))) return c.json({ error: "Not found" }, 404);
+  return c.json(await store.getSiteRules(id));
+});
+
+admin.patch("/sites/:id/rules", async (c) => {
+  const input = await body(c);
+  const rules =
+    input.preset === undefined
+      ? parseSiteRules(input)
+      : siteRulePreset(input.preset);
+  if (!rules) return c.json({ error: "Invalid site rules or preset" }, 400);
+  const id = c.req.param("id");
+  const store = c.var.store;
+  if (!(await store.getSite(id))) return c.json({ error: "Not found" }, 404);
+  await store.setSiteRules(id, rules);
+  return c.json(await store.getSiteRules(id));
 });
 
 admin.patch("/sites/:id", async (c) => {

@@ -65,7 +65,7 @@ export const collections = { docs: docsCollection() };
 | --- | --- | --- |
 | `name`, `description`, `repo` | – | Header, meta tags, GitHub links, JSON-LD |
 | `tagline` | – | A few words for the start page's `<title>` and the OG image; see „Search engines" |
-| `website` | – | The project's landing page (`https://judge.casoon.de`): header, footer, JSON-LD `sameAs` |
+| `website` | – | The project's landing page (`https://example.com`): header, footer, JSON-LD `sameAs` |
 | `catalog` | repository name | Slug of the project's entry on casoon.dev (`#projekt-<slug>`), linked in the footer; `false` for none |
 | `version` | the project's manifest | Header badge, "Docs for vX"; see „Version" | 
 | `license` | `MIT` | SPDX id for footer and JSON-LD; `false` for proprietary code names no licence |
@@ -123,13 +123,19 @@ Import from `@casoon/pages-theme/components` in `.astro` files; available direct
 | Component | Use |
 | --- | --- |
 | `Hero` | Title, lead, default slot (install, badges), `output` slot (real output); `layout`, `command` and `tone` pick the variant |
-| `Install` | Install command per ecosystem, CSS-only tabs, copy button |
+| `AnchorGrid` | Card grid under the hero, each linking to a section further down or out to a doc |
+| `Install` | Install command per ecosystem, CSS-only tabs, copy button; long commands wrap at spaces and after a `/` |
 | `Badge`, `Badges` | Static badges (no external badge services) |
-| `Facts` | Verifiable key figures |
-| `Features` | 3–5 core points |
+| `Facts` | Verifiable key figures; `layout="grid"` (tiles) or `"list"` (spec sheet) |
+| `Features` | Core points; `layout="numbered"` (3–5 items) or `"grid"` (an icon-tile catalog) |
+| `Spotlight` | Repeatable two-column feature section — eyebrow, title, lead, bullets, links, beside a media slot |
+| `Integrations` | Grid of what the project plugs into: icon tile, name, category |
 | `FileSet` | The files a run produced: `tabs`, `grid` or `rail` view |
 | `BuildOutput` | One real build output on the start page |
 | `Quickstart` | Steps, docs link, code slot |
+| `Keymap` | Keyboard shortcuts or CLI flags, grouped cards of label + `<kbd>` keys |
+| `ReleaseHighlights` | Teaser of one changelog release on the start page |
+| `Faq` | Native `<details>` accordion, no JS |
 | `CodeBlock` | Build-time highlighting (Shiki, theme-aware), copy button |
 | `Terminal` | `ansi` prop (converted at build time) or pre-rendered HTML as slot |
 | `Callout` | `note`, `tip`, `caution`, `deprecated` |
@@ -158,6 +164,9 @@ files.
 | Pipeline | `layout="stack" command="<cmd>"` plus a `source` slot | `FileSet view="tabs"` — one pane per file |
 | Colour field | `tone="invert"` on any layout | `Terminal`, or whatever the project shows |
 | Editorial | `layout="editorial"` | `FileSet view="rail"` — names and one line each |
+
+The split layout gives the text column a little more than half from 900 px up, with a title
+size that fits about 40 characters on two lines at 1440 px; below 900 px text and output stack.
 
 The stack layout reads as a pipeline from top to bottom: the `source` slot (usually a
 `CodeBlock` with the configuration), the `command` pill, then the output — each over the full
@@ -272,4 +281,5 @@ Grundlage ist das Claude-Design-Projekt „CASOON Pages Template“. Bewusst ge�
 - Footer mit echtem CASOON-Logo (hell/dunkel) statt Farbquadrat; alle `#`-Links durch echte
   Ziele ersetzt.
 - Tabs ohne JavaScript (Radio-Buttons); „Last updated“ in der Doku entfällt vorerst.
-- Auf schmalen Bildschirmen rückt die Navigation in eine zweite Zeile.
+- Auf schmalen Bildschirmen rückt die Navigation in eine zweite, einzeilige Zeile, die seitlich
+  scrollt, wenn sie nicht passt; der Theme-Umschalter bleibt neben dem Namen.

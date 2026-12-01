@@ -1,0 +1,13 @@
+---
+import { VIEWS, type ViewId } from "@trackr/shared/dashboard";
+import ReportsLayout from "../layouts/ReportsLayout.astro";
+
+export function getStaticPaths() {
+  return VIEWS.filter(({ id }) => id !== "overview").map(({ id }) => ({
+    params: { view: id },
+    props: { view: id },
+  }));
+}
+const { view } = Astro.props as { view: ViewId };
+---
+<ReportsLayout view={view} />

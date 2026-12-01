@@ -42,8 +42,9 @@ send personal one-time codes: codes are kept in the daily totals without a time 
 An order counts for the source of the visit it came from: the referrer and UTM parameters of
 the first page of the visitor's latest session that day, the same source the channel groups
 of the visits use. To find the visit, the portal builds the same daily session hash as for
-the pageviews (from IP, User-Agent and the day's salt) and looks up the session. The hash is
-not stored with the order, only the source.
+the pageviews (from IP, User-Agent and the day's salt) and looks up the session. Raw
+shop events keep that hash for the site's retention period so the same session can
+enter a funnel. The daily funnel rollups store aggregate counts.
 
 - **From the browser:** works when the event comes from the browser that made the visit.
 - **From the shop's server:** send the visitor's `client: { ip, ua }` (as in
@@ -55,6 +56,28 @@ not stored with the order, only the source.
   the total revenue.
 
 The attribution shows which sources orders came from, not that a campaign caused them.
+
+## Advertising costs
+
+Enter what a campaign cost per day, and the report shows `cost`, `roas` (revenue ÷ cost) and
+`cost_per_order` next to its revenue. Admins only; costs are kept until the site is deleted.
+
+`POST /api/admin/sites/:id/costs` (from the portal's own pages, as every admin call) takes
+JSON `{ "rows": [{ "day": "2026-11-01", "source": "newsletter", "medium": "email",
+"campaign": "nov", "currency": "EUR", "cost": 12.5 }] }` or CSV (`Content-Type: text/csv`)
+with the header `day,source,medium,campaign,currency,cost` (`;` works too), up to 400 rows
+a call. A row replaces the entry of the same day, campaign and currency. `DELETE
+…/costs?from=2026-11-01&to=2026-11-30` removes days.
+
+- **Matching:** the UTM triple `source`, `medium`, `campaign`, compared in lower case.
+  `Newsletter` and `newsletter` are one campaign. Leave `medium` and `campaign` empty for a
+  campaign tagged with `utm_source` only.
+- **Costs without orders** (an untagged brand campaign, a day without a sale) appear as a
+  campaign with revenue 0, so the spend adds up: `costs.total` is the sum of all entries.
+- **Currency:** only costs in the report currency count; other currencies are named in
+  `costs.other_currencies`.
+- `costs.roas` is the revenue of the campaigns that have costs over their costs. Like the
+  attribution, ROAS shows what orders came from a campaign's visits, not what it caused.
 
 ## Figures
 

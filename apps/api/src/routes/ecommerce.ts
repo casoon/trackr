@@ -9,6 +9,7 @@ import type { Site } from "@casoon/trackr-store";
 import { type Context, Hono } from "hono";
 import { mayRead } from "../auth";
 import { type AppEnv, gpcMode } from "../db";
+import { comparisonRange } from "./comparison";
 
 interface EcommerceEvent {
   siteId: string;
@@ -32,8 +33,6 @@ interface EcommerceEvent {
   props?: Record<string, unknown>;
   ts: number;
 }
-
-const DAY_MS = 86_400_000;
 
 function text(value: unknown, max: number): string | undefined {
   return typeof value === "string" && value.trim()
@@ -74,14 +73,14 @@ async function ingestSite(
 /**
  * Source of the order (referrer and UTM, tab-separated as daily_stats 'source'): the
  * shop's own UTM parameters, otherwise the visit with the same daily session hash as
- * the pageviews. The session ID is only used for the lookup, not stored.
+ * the pageviews.
  */
 async function visitSource(
   c: Context<AppEnv>,
   siteId: string,
   ts: number,
   utm: EcommerceEvent["utm"],
-  client: { ip: string | null; ua: string },
+  sessionId: string | null,
 ): Promise<string | null> {
   const source = text(utm?.source, 200);
   if (source) {
@@ -89,35 +88,7 @@ async function visitSource(
       .map((v) => v ?? "")
       .join("\t");
   }
-  if (!client.ua) return null;
-  const day = new Date().toISOString().slice(0, 10);
-  const sessionId = await createSessionId({
-    ip: client.ip ?? "",
-    ua: client.ua,
-    salt: await c.var.store.salt(siteId, day),
-    siteId,
-    anonymizeIp: true,
-  });
-  return c.var.store.sessionSource(siteId, sessionId, ts);
-}
-
-/**
- * The period a range is compared with: the previous one of the same length, moved by
- * whole weeks so weekdays match, or the same weeks a year before (52 weeks).
- */
-export function comparisonRange(
-  range: { from: number; to: number },
-  compare: string | undefined,
-): { from: number; to: number } | null {
-  const weeks =
-    compare === "previous"
-      ? Math.ceil((range.to - range.from + 1) / (7 * DAY_MS))
-      : compare === "year"
-        ? 52
-        : 0;
-  if (weeks === 0) return null;
-  const shift = weeks * 7 * DAY_MS;
-  return { from: range.from - shift, to: range.to - shift };
+  return sessionId ? c.var.store.sessionSource(siteId, sessionId, ts) : null;
 }
 
 // Track e-commerce event
@@ -147,27 +118,30 @@ ecommerce.post("/track", async (c) => {
     if (gpc && mode === "drop") return c.json({ ok: true });
     // With Global Privacy Control only the sums are kept: no order ID and no source
     const counted = gpc && mode === "count";
+    const ua = forwarded ? client?.ua : c.req.header("User-Agent");
+    const day = new Date().toISOString().slice(0, 10);
+    const sessionId =
+      !counted && ua
+        ? await createSessionId({
+            ip: (forwarded ? client?.ip : getClientIp(c.req.raw)) ?? "",
+            ua,
+            salt: await c.var.store.salt(site.id, day),
+            siteId: site.id,
+            anonymizeIp: true,
+          })
+        : null;
     await c.var.store.insertEcommerceEvent({
-      site_id: site.id,
       ...fields,
+      site_id: site.id,
       ...(counted && { order_id: undefined }),
       coupon: text(coupon, 64),
       discount:
         typeof discount === "number" && discount > 0 ? discount : undefined,
+      session_id: sessionId,
+      count_only: counted,
       source: counted
         ? null
-        : await visitSource(
-            c,
-            site.id,
-            eventData.ts,
-            utm,
-            c.req.header("Authorization") !== undefined
-              ? { ip: client?.ip ?? null, ua: client?.ua ?? "" }
-              : {
-                  ip: getClientIp(c.req.raw),
-                  ua: c.req.header("User-Agent") ?? "",
-                },
-          ),
+        : await visitSource(c, site.id, eventData.ts, utm, sessionId),
     });
 
     return c.json({ ok: true });

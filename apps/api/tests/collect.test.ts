@@ -25,7 +25,7 @@ async function getStoredEvent(siteId: string) {
   const row = await getTestDb()
     .prepare("SELECT * FROM events WHERE site_id = ?")
     .bind(siteId)
-    .first<{ type: string; props: string }>();
+    .first<{ type: string; host: string | null; props: string }>();
   return row ? { ...row, props: JSON.parse(row.props) } : null;
 }
 
@@ -130,6 +130,7 @@ describe("POST /collect", () => {
     const event = await getStoredEvent(site.id);
     expect(event).not.toBeNull();
     expect(event?.type).toBe("pageview");
+    expect(event?.host).toBe("trackr.casoon.de");
     expect(event?.props.device.browser).toBe("Chrome");
     expect(event?.props.device.os).toBe("Windows");
   });

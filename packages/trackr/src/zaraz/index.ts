@@ -68,6 +68,7 @@ export default async function trackr(
       body: JSON.stringify({
         siteId: settings.siteId,
         url: client.url.pathname + client.url.search,
+        host: client.url.hostname,
         ts: Date.now(),
         ...event,
         client: {

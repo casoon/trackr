@@ -45,8 +45,20 @@ export interface StatsResponse {
   live: number;
   timeseries: Array<{ date: string; visitors: number; pageviews: number }>;
   top_pages: Array<{ url: string; visitors: number; pageviews: number }>;
+  hosts?: Array<{ host: string; visitors: number; pageviews: number }>;
+  landing_pages?: Array<{ host: string | null; url: string; sessions: number }>;
+  host_transitions?: Array<{
+    from_host: string;
+    to_host: string;
+    transitions: number;
+  }>;
   countries: Array<{ country: string; visitors: number }>;
   sources: Array<{ source: string; visitors: number }>;
+  detailed_sources?: Array<{
+    source: string;
+    sessions: number;
+    engaged_sessions: number;
+  }>;
   devices: Array<{ device: string; visitors: number }>;
   browsers: Array<{ browser: string; visitors: number }>;
   os: Array<{ os: string; visitors: number }>;

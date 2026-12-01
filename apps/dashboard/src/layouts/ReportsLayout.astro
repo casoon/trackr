@@ -1,0 +1,92 @@
+---
+import type { ViewId } from "@trackr/shared/dashboard";
+import { VIEWS } from "@trackr/shared/dashboard";
+import "@casoon/chartlet/chartlet.css";
+import "../styles/reports.css";
+
+interface Props { view: ViewId }
+const { view } = Astro.props;
+const page = VIEWS.find(({ id }) => id === view);
+---
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{page?.title} · trackr</title>
+    <script is:inline>
+      try {
+        const saved = localStorage.getItem('trackr-theme');
+        document.documentElement.dataset.theme = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+      } catch {}
+    </script>
+  </head>
+  <body data-view={view}>
+    <a class="skip-link" href="#main">Zum Bericht</a>
+    <div class="report-app">
+      <aside class="sidebar" aria-label="Portal">
+        <a class="brand" href="/" data-view-link="overview"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>trackr</a>
+        <nav class="desktop-nav" id="report-nav" aria-label="Berichte"></nav>
+        <div class="sidebar-bottom" id="account-desktop"></div>
+      </aside>
+      <header class="report-topbar">
+        <div class="mobile-top">
+          <a class="brand" href="/" data-view-link="overview"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>trackr</a>
+          <details id="mobile-menu">
+            <summary>Berichte</summary>
+            <div class="mobile-drawer">
+              <nav id="mobile-nav" aria-label="Berichte auf kleinen Bildschirmen"></nav>
+              <div id="account-mobile"></div>
+            </div>
+          </details>
+        </div>
+        <form id="report-filters" class="filter-bar" aria-label="Bericht filtern">
+          <label class="site-control" for="site-control"><span>Website</span><select id="site-control" name="site" required></select></label>
+          <label id="host-wrap" for="host-control" hidden><span>Einstiegshost</span><select name="host" id="host-control"></select></label>
+          <label id="group-wrap" for="group-control" hidden><span>Einstiegsgruppe</span><select name="contentGroup" id="group-control"></select></label>
+          <label for="source-control"><span>Besucherquelle</span><select name="source" id="source-control"><option value="">Alle Quellen</option></select></label>
+          <label for="range-control"><span>Zeitraum</span>
+            <select id="range-control" name="period">
+              <option value="7">7 Tage</option><option value="28">28 Tage</option>
+              <option value="30">30 Tage</option><option value="90">90 Tage</option>
+              <option value="365">12 Monate</option><option value="custom">Benutzerdefiniert</option>
+            </select>
+          </label>
+          <label for="comparison-control"><span>Vergleich</span>
+            <select id="comparison-control" name="compare">
+              <option value="none">Aus</option><option value="previous">Vorzeitraum</option><option value="year">Vorjahr</option>
+            </select>
+          </label>
+          <div id="custom-range" class="custom-range" hidden>
+            <label for="date-from"><span>Von</span><input type="date" id="date-from" name="from" /></label>
+            <label for="date-to"><span>Bis</span><input type="date" id="date-to" name="to" /></label>
+            <button type="submit" class="tool-button">Anwenden</button>
+          </div>
+        </form>
+        <div class="report-tools">
+          <button type="button" class="tool-button" id="theme-button" aria-pressed="false">Dunkelmodus</button>
+          <button type="button" class="tool-button" id="print-button" disabled>PDF exportieren</button>
+          <a class="tool-button" id="markdown-export" hidden>Markdown herunterladen</a>
+        </div>
+      </header>
+      <main id="main" class="report-main">
+        <header class="report-heading">
+          <div>
+            <p class="report-site" id="heading-site"></p>
+            <h1 id="report-title" tabindex="-1">{page?.title}</h1>
+          </div>
+          <p id="report-dates" class="report-dates"></p>
+          <p id="export-details" class="export-details"></p>
+        </header>
+        <div class="filter-chips" id="active-filters"></div>
+        <p class="report-status" id="report-status" role="status">Bericht wird geladen …</p>
+        <p class="report-error" id="report-error" role="alert" hidden></p>
+        <div id="report-body" aria-busy="true"></div>
+        <noscript><p>Das Dashboard benötigt JavaScript, um die Daten Ihrer Website zu laden.</p></noscript>
+      </main>
+    </div>
+    <script>
+      import "../reports";
+    </script>
+  </body>
+</html>

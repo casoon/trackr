@@ -35,8 +35,9 @@ export function createForwarder(
     if (request.method !== "POST") {
       return new Response("Method not allowed", { status: 405 });
     }
+    const url = new URL(request.url);
     const origin = request.headers.get("origin");
-    if (origin && origin !== new URL(request.url).origin) {
+    if (origin && origin !== url.origin) {
       return new Response("Forbidden", { status: 403 });
     }
     const text = await request.text();
@@ -57,6 +58,7 @@ export function createForwarder(
     const country = getCountry(request, config.countryHeader);
     const event = {
       ...body,
+      host: url.hostname,
       ...(config.siteId && { siteId: config.siteId }),
       client: {
         ...(ip && { ip }),

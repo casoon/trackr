@@ -9,6 +9,8 @@ import {
   type TrackrStore,
 } from "../src/index.js";
 import { migrate } from "../src/migrate.js";
+import { siteRulePreset } from "../src/rules.js";
+import { GSC_THRESHOLDS, type GscDay } from "../src/search-console.js";
 
 // The same fixture goes into every dialect; the results must match each other and
 // the expectations below. Postgres runs when TRACKR_TEST_PG holds a connection string
@@ -39,12 +41,50 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
     .values({ code: "abc", site_id: SITE, url: "https://example.com/x" })
     .execute();
 
+  // Advertising costs: the newsletter campaign (entered in other case), one without a
+  // visit, and one in another currency
+  await store.setCosts(SITE, [
+    {
+      day: "2026-11-01",
+      source: "Newsletter",
+      medium: "EMAIL",
+      campaign: "Nov",
+      currency: "eur",
+      cost: 4,
+    },
+    {
+      day: "2026-11-02",
+      source: "newsletter",
+      medium: "email",
+      campaign: "nov",
+      currency: "EUR",
+      cost: 6,
+    },
+    {
+      day: "2026-11-02",
+      source: "ads",
+      medium: "cpc",
+      campaign: "spring",
+      currency: "EUR",
+      cost: 20,
+    },
+    {
+      day: "2026-11-02",
+      source: "ads",
+      medium: "cpc",
+      campaign: "spring",
+      currency: "USD",
+      cost: 7,
+    },
+  ]);
+
   const pv = (
     url: string,
     ts: number,
     props: Record<string, unknown> = {},
     referrer?: string,
     session_id?: string,
+    host?: string,
   ) =>
     store.insertEvent({
       site_id: SITE,
@@ -54,6 +94,7 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
       props,
       referrer,
       session_id,
+      host,
     });
 
   // Visit A (ts DAY1): / → /pricing, from a search engine, campaign, Germany, desktop
@@ -68,6 +109,7 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
     },
     "google.com",
     "aaaaaaaaaaaaaaaa",
+    "www.example.com",
   );
   await pv(
     "/pricing",
@@ -75,6 +117,7 @@ async function seed(store: TrackrStore, db: Kysely<Database>) {
     { country: "DE", scroll_depth: 40 },
     "google.com",
     "aaaaaaaaaaaaaaaa",
+    "insights.example.com",
   );
   // Visible seconds per page, reported when the page is hidden
   const engagement = (
@@ -221,7 +264,8 @@ async function postgresSetup(url: string): Promise<Setup> {
       pool: new pg.Pool({ connectionString: url, max: 4 }),
     }),
   });
-  await sql`DROP TABLE IF EXISTS login_failures, sessions, user_sites, users, ecommerce_events, links, events, daily_stats, daily_ecommerce, site_secrets, site_domains, sites, salts, trackr_migrations`.execute(
+  await sql`DROP VIEW IF EXISTS site_funnel_steps`.execute(db);
+  await sql`DROP TABLE IF EXISTS dashboard_daily, dashboard_days, site_gsc_config, gsc_site_daily, gsc_query_daily, gsc_page_daily, business_archive, business_daily, funnel_daily, site_rules, daily_bots, login_failures, sessions, user_sites, users, ecommerce_events, links, events, daily_stats, daily_ecommerce, campaign_costs, site_secrets, site_domains, sites, salts, trackr_migrations`.execute(
     db,
   );
   await migrate(db, "postgres");
@@ -425,8 +469,29 @@ describe.each(setups)("store on %s", (flavor, create) => {
         orders: 1,
         revenue: 25,
         conversion_rate: 100,
+        cost: 10,
+        roas: 2.5,
+        cost_per_order: 10,
+      },
+      {
+        source: "ads",
+        medium: "cpc",
+        campaign: "spring",
+        sessions: 0,
+        orders: 0,
+        revenue: 0,
+        conversion_rate: null,
+        cost: 20,
+        roas: 0,
+        cost_per_order: null,
       },
     ]);
+    expect(r.ecommerce.costs).toEqual({
+      currency: "EUR",
+      total: 30,
+      roas: 0.83,
+      other_currencies: [{ currency: "USD", cost: 7 }],
+    });
     expect(r.ecommerce.coupons).toEqual([
       {
         code: "NOV10",
@@ -453,8 +518,44 @@ describe.each(setups)("store on %s", (flavor, create) => {
   });
 
   it("keeps the same numbers in daily totals after raw events expire", async () => {
+    expect(r.stats.hosts).toEqual([
+      { host: "insights.example.com", visitors: 1, pageviews: 1 },
+      { host: "www.example.com", visitors: 1, pageviews: 1 },
+    ]);
+    expect(r.stats.detailed_sources).toEqual([
+      { source: "Direct", sessions: 3, engaged_sessions: 1 },
+      { source: "Other", sessions: 1, engaged_sessions: 1 },
+    ]);
+    expect(r.stats.landing_pages).toEqual([
+      { host: null, url: "/blog", sessions: 2 },
+      { host: null, url: "/", sessions: 1 },
+      { host: "www.example.com", url: "/", sessions: 1 },
+    ]);
+    expect(r.stats.host_transitions).toEqual([
+      {
+        from_host: "www.example.com",
+        to_host: "insights.example.com",
+        transitions: 1,
+      },
+    ]);
     const { store, db } = setup;
     const live0 = { ...r.stats, overview: { ...r.stats.overview, live: 0 } };
+    const bot = {
+      siteId: SITE,
+      day: "2026-11-01",
+      host: "www.example.com",
+      category: "ai_crawler" as const,
+      name: "GPTBot",
+    };
+    await Promise.all([store.countBot(bot), store.countBot(bot)]);
+    const quality = await store.quality(SITE, RANGE, NOW);
+    expect(quality.overview).toMatchObject({
+      sessions: 4,
+      pageviews: 5,
+      non_engaged_sessions: 2,
+      single_page_zero_seconds: 2,
+      bot_hits: 2,
+    });
 
     // 61 days after DAY1: DAY1 comes from daily totals, DAY2 still from raw events
     const mixed = DAY1 + 61 * 86_400_000;
@@ -470,6 +571,14 @@ describe.each(setups)("store on %s", (flavor, create) => {
     );
 
     expect(await store.stats(SITE, RANGE, later)).toEqual(live0);
+    const archivedQuality = await store.quality(SITE, RANGE, later);
+    expect(archivedQuality.overview).toEqual(quality.overview);
+    expect(archivedQuality.timeseries).toEqual(quality.timeseries);
+    expect(archivedQuality.breakdown).toHaveLength(quality.breakdown.length);
+    expect(archivedQuality.breakdown).toEqual(
+      expect.arrayContaining(quality.breakdown),
+    );
+    expect(archivedQuality.bots).toEqual(quality.bots);
     expect(
       await db.selectFrom("ecommerce_events").select("id").execute(),
     ).toHaveLength(0);
@@ -486,6 +595,10 @@ describe.each(setups)("store on %s", (flavor, create) => {
       visitors: 1,
       events: 1,
     });
+    expect(rows.filter((x) => x.dimension === "host_page")).toMatchObject([
+      { value: "insights.example.com\t/pricing", pageviews: 1 },
+      { value: "www.example.com\t/", pageviews: 1 },
+    ]);
     // Yesterday (relative to `later`) is rolled up for both sites, with zeros
     expect(
       rows.filter((x) => x.day === "2027-02-09" && x.dimension === "total"),
@@ -494,7 +607,13 @@ describe.each(setups)("store on %s", (flavor, create) => {
     dailyRows.set(
       flavor,
       rows
-        .map((x) => JSON.stringify(x))
+        .map((x) =>
+          JSON.stringify(
+            x.dimension === "quality"
+              ? { ...x, value: JSON.stringify(JSON.parse(x.value)) }
+              : x,
+          ),
+        )
         .sort()
         .map((x) => JSON.parse(x)),
     );
@@ -593,6 +712,229 @@ describe.runIf(PG_URL)("dialects", () => {
 
   it("roll up to the same daily totals", () => {
     expect(dailyRows.get("postgres")).toEqual(dailyRows.get("sqlite"));
+  });
+});
+
+describe.each(setups)("site rules and funnels on %s", (_flavor, create) => {
+  it("collects classified events and archives ordered, versioned funnels", async () => {
+    const { store, db } = await create();
+    try {
+      await store.createSite({
+        id: SITE,
+        name: "Site",
+        domain: "example.com",
+        retention_days: 2,
+      });
+      const preset = siteRulePreset("local-shop-booking");
+      if (!preset) throw new Error("Missing preset");
+      await store.setSiteRules(SITE, preset);
+
+      const booking = (
+        ts: number,
+        url: string,
+        name?: string,
+        session_id = "book",
+      ) =>
+        store.insertEvent({
+          site_id: SITE,
+          type: name ? "event" : "pageview",
+          name,
+          url,
+          ts,
+          session_id,
+          host: "book.example.com",
+        });
+      await booking(DAY1 + 3000, "/termine/", "booking_confirm");
+      await booking(DAY1, "/termine/?token=removed");
+      await booking(DAY1 + 2000, "/termine/", "booking_slot_select");
+      await booking(DAY1 + 4000, "/termine/", "booking_confirm");
+      await booking(DAY1, "/termine/", undefined, "wrong-order");
+      await booking(DAY1 + 1000, "/termine/", "booking_confirm", "wrong-order");
+      await booking(
+        DAY1 + 2000,
+        "/termine/",
+        "booking_slot_select",
+        "wrong-order",
+      );
+      await booking(DAY1, "/termine/", undefined, "timeout");
+      await booking(
+        DAY1 + 1800001,
+        "/termine/",
+        "booking_slot_select",
+        "timeout",
+      );
+
+      for (const [index, event_type] of (
+        ["product_view", "add_to_cart", "checkout", "purchase"] as const
+      ).entries()) {
+        await store.insertEcommerceEvent({
+          site_id: SITE,
+          session_id: "shopper",
+          ts: DAY2 + 1000 * index,
+          event_type,
+        });
+      }
+      await store.insertEcommerceEvent({
+        site_id: SITE,
+        ts: DAY2 + 9000,
+        event_type: "purchase",
+        count_only: true,
+      });
+      const read = await store.business(SITE, RANGE, NOW);
+      expect(read.overview).toEqual({ interest_score: 100, key_events: 4 });
+      expect(read.content_groups).toContainEqual({
+        name: "Appointments",
+        pageviews: 3,
+        key_events: 3,
+        interest_score: 100,
+      });
+      expect(read.key_events).toContainEqual({
+        name: "purchase",
+        count: 1,
+        label: "Purchase",
+        category: "commerce",
+      });
+      const raw = await store.funnels(SITE, RANGE, NOW);
+      expect(
+        raw.map((funnel) => funnel.steps.map((step) => step.sessions)),
+      ).toEqual([
+        [3, 2, 1],
+        [1, 1, 1, 1],
+      ]);
+      const filters = { host: "book.example.com", group: "Appointments" };
+      const scoped = await store.dashboardFacts(
+        SITE,
+        RANGE,
+        filters,
+        NOW,
+        true,
+      );
+      const scopedFunnel = scoped.rows.filter(({ kind }) => kind === "funnel");
+      expect(scopedFunnel.map(({ sessions }) => sessions).sort()).toEqual([
+        1, 2, 3,
+      ]);
+
+      const later = DAY2 + 10 * 86_400_000;
+      await store.maintain(later);
+      expect(await db.selectFrom("events").select("id").execute()).toEqual([]);
+      expect(
+        await db.selectFrom("ecommerce_events").select("id").execute(),
+      ).toEqual([]);
+      expect(await store.funnels(SITE, RANGE, later)).toEqual(raw);
+      expect(await store.business(SITE, RANGE, later)).toEqual(read);
+      const archived = await store.dashboardFacts(
+        SITE,
+        RANGE,
+        filters,
+        later,
+        true,
+      );
+      expect(archived.rows).toEqual(expect.arrayContaining(scoped.rows));
+      expect(archived.rows).toHaveLength(scoped.rows.length);
+      await store.maintain(later + 86_400_000);
+      expect(await store.funnels(SITE, RANGE, later + 86_400_000)).toEqual(raw);
+
+      await store.setSiteRules(SITE, {
+        ...preset,
+        funnels: preset.funnels.map((funnel) => ({
+          ...funnel,
+          steps: funnel.steps.map((step, index) =>
+            index === 1 ? { ...step, match: ["other_event"] } : step,
+          ),
+        })),
+      });
+      expect(
+        (await store.funnels(SITE, RANGE, later))[0].steps.map(
+          (step) => step.sessions,
+        ),
+      ).toEqual([0, 0, 0]);
+    } finally {
+      await db.destroy();
+    }
+  });
+});
+
+describe.each(setups)("search console on %s", (_flavor, create) => {
+  it("publishes and replaces complete days with a lease and rolls back failed writes", async () => {
+    const { store, db } = await create();
+    try {
+      await store.createSite({ id: SITE, name: "Site", domain: "example.com" });
+      const property_url = "sc-domain:example.com";
+      const day = "2026-11-01";
+      const config = {
+        site_id: SITE,
+        property_url,
+        start_day: day,
+        credentials_enc: "test-encrypted",
+        enabled: 1,
+      };
+      expect(await store.saveGscConfig(config)).toBe(true);
+      expect(await store.saveGscConfig(config)).toBe(false);
+      const claimed = await store.claimGsc(SITE, NOW);
+      if (!claimed) throw new Error("Initial sync claim failed");
+      expect(await store.claimGsc(SITE, NOW)).toBeUndefined();
+
+      const row = { clicks: 5, impressions: 100, position_sum: 800 };
+      const data: GscDay = {
+        day,
+        total: row,
+        queries: [
+          {
+            ...row,
+            query: "brand query",
+            country: "deu",
+            device: "MOBILE",
+            query_type: "brand",
+          },
+        ],
+        pages: [{ ...row, page: "https://example.com/", host: "example.com" }],
+      };
+      expect(await store.publishGscDay(claimed, data)).toBe(true);
+      expect(
+        await store.publishGscDay(claimed, {
+          ...data,
+          queries: [{ ...data.queries[0], query: "new query" }],
+        }),
+      ).toBe(true);
+      const getReport = () =>
+        store.seo(SITE, property_url, {
+          from: day,
+          to: day,
+          limit: 20,
+          thresholds: GSC_THRESHOLDS,
+        });
+      const first = await getReport();
+      expect(first.overview).toEqual({
+        clicks: 5,
+        impressions: 100,
+        ctr: 5,
+        position: 8,
+      });
+      expect(first.top_queries.map((query) => query.query)).toEqual([
+        "new query",
+      ]);
+      expect(first.quick_wins).toHaveLength(1);
+      await expect(
+        store.publishGscDay(claimed, {
+          ...data,
+          total: { ...row, clicks: 50 },
+          pages: [{ ...data.pages[0], position_sum: Number.NaN }],
+        }),
+      ).rejects.toThrow();
+      expect(await getReport()).toEqual(first);
+      expect((await store.gscPublicConfig(SITE))?.last_synced_day).toBe(day);
+
+      expect(
+        await store.saveGscConfig({ ...config, enabled: 0 }, claimed.version),
+      ).toBe(true);
+      expect(await store.publishGscDay(claimed, data)).toBe(false);
+      expect(await getReport()).toEqual(first);
+      await store.deleteSite(SITE);
+      expect(await store.gscPublicConfig(SITE)).toBeUndefined();
+      expect((await getReport()).top_queries).toEqual([]);
+    } finally {
+      await db.destroy();
+    }
   });
 });
 

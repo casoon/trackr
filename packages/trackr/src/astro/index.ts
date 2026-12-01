@@ -3,6 +3,7 @@
 // (`createForwarder`), so the browser never talks to another domain.
 
 import type { AstroIntegration } from "astro";
+import type { AutoTrackOptions } from "../client/interactions.js";
 import type { TrackrRouteConfig } from "./config.js";
 
 export interface TrackrAstroOptions {
@@ -16,6 +17,8 @@ export interface TrackrAstroOptions {
   secretEnv?: string;
   /** Log every event in the browser console. */
   debug?: boolean;
+  /** Optional interactions to observe in the browser. */
+  autoTrack?: AutoTrackOptions;
 }
 
 const VIRTUAL_CONFIG = "virtual:trackr/config";
@@ -69,12 +72,16 @@ export default function trackr(options: TrackrAstroOptions): AstroIntegration {
         });
         injectScript(
           "page",
-          `import { init } from "@casoon/trackr/client";\ninit(${JSON.stringify(
+          `import { init${options.autoTrack ? ", track" : ""} } from "@casoon/trackr/client";\ninit(${JSON.stringify(
             {
               endpoint: url,
               ...(options.debug && { debug: true }),
             },
-          )});`,
+          )});${
+            options.autoTrack
+              ? `\nimport { observeInteractions } from "@casoon/trackr/client/interactions";\nobserveInteractions(track, ${JSON.stringify(options.autoTrack)});`
+              : ""
+          }`,
         );
       },
       "astro:config:done": ({ config }) => {

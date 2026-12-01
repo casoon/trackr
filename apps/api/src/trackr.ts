@@ -12,6 +12,7 @@ function storage(store: TrackrStore): StorageAdapter {
         type: event.type,
         name: event.name,
         url: event.url,
+        host: event.host,
         referrer: event.referrer,
         ts: event.ts,
         session_id: event.sessionId,
@@ -39,6 +40,7 @@ export function handlerConfig(
   return {
     storage: storage(store),
     respectGpc: gpcMode(env),
+    onBot: (hit) => store.countBot(hit),
     salt: (siteId, day) => store.salt(siteId, day),
     resolveSite: async (siteId) => {
       const site = await store.getSite(siteId);

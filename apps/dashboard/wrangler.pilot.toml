@@ -1,0 +1,23 @@
+name = "trackr-phase5-pilot"
+main = "./src/worker.ts"
+account_id = "817ec8f792eea2e272a0a6cf03ccb57d"
+compatibility_date = "2025-11-28"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "trackr-phase5-pilot"
+database_id = "601b9a14-21c4-40ff-80f1-1b0e25280282"
+migrations_dir = "../../packages/store/migrations/sqlite"
+
+[triggers]
+crons = ["15 2 * * *"]
+
+[vars]
+TRACKR_GPC = "drop"

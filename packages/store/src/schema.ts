@@ -12,7 +12,19 @@ export interface Database {
   salts: SaltsTable;
   site_domains: SiteDomainsTable;
   daily_stats: DailyStatsTable;
+  dashboard_daily: DashboardDailyTable;
+  dashboard_days: Pick<DashboardDailyTable, "site_id" | "day">;
+  daily_bots: DailyBotsTable;
+  site_rules: SiteRulesTable;
+  site_gsc_config: SiteGscConfigTable;
+  gsc_site_daily: GscSiteDailyTable;
+  gsc_query_daily: GscQueryDailyTable;
+  gsc_page_daily: GscPageDailyTable;
+  funnel_daily: FunnelDailyTable;
+  business_archive: Pick<FunnelDailyTable, "site_id" | "day">;
+  business_daily: BusinessDailyTable;
   daily_ecommerce: DailyEcommerceTable;
+  campaign_costs: CampaignCostsTable;
   site_secrets: SiteSecretsTable;
   users: UsersTable;
   user_sites: UserSitesTable;
@@ -69,7 +81,7 @@ export interface DailyStatsTable {
   site_id: string;
   /** UTC day, YYYY-MM-DD */
   day: string;
-  /** 'total' (value '') or page, referrer, country, device, browser, os, utm, source, event; imports also channel */
+  /** 'total' (value '') or a report dimension such as page, host or landing_page. */
   dimension: string;
   value: string;
   /** 'trackr' for rollups of own events; imports use their own name */
@@ -81,6 +93,16 @@ export interface DailyStatsTable {
   events: Generated<number>;
   duration_sum: Generated<number>;
   duration_count: Generated<number>;
+}
+
+/** UTC-day counters, with an empty host for requests without a known page hostname. */
+export interface DailyBotsTable {
+  site_id: string;
+  day: string;
+  host: string;
+  bot_category: string;
+  bot_name: string;
+  hits: Generated<number>;
 }
 
 /** Further domains of a site besides `sites.domain`. */
@@ -106,12 +128,45 @@ export interface SitesTable {
   created_at: Generated<string>;
 }
 
+export interface SiteRulesTable {
+  site_id: string;
+  rules: string;
+  updated_at: string;
+}
+
+export interface BusinessDailyTable {
+  site_id: string;
+  day: string;
+  dimension: string;
+  value: string;
+  pageviews: number;
+  key_events: number;
+  interest_sum: number;
+  interest_count: number;
+}
+
+export interface FunnelDailyTable {
+  site_id: string;
+  day: string;
+  funnel_id: string;
+  revision: string;
+  step_index: number;
+  sessions: number;
+}
+
 export interface EventsTable {
   id: Generated<number>;
   site_id: string;
   type: "pageview" | "event" | "engagement";
   name: string | null;
   url: string;
+  host: Generated<string | null>;
+  is_key_event: Generated<number>;
+  page_path: Generated<string | null>;
+  content_group: Generated<string | null>;
+  business_relevant: Generated<number>;
+  intent: Generated<string | null>;
+  interest_score: Generated<number | null>;
   referrer: string | null;
   props: Generated<string>;
   /** Unix milliseconds */
@@ -129,6 +184,8 @@ export interface LinksTable {
 }
 
 export interface EcommerceEventsTable {
+  session_id: Generated<string | null>;
+  is_key_event: Generated<number>;
   id: Generated<number>;
   site_id: string;
   event_type: "product_view" | "add_to_cart" | "checkout" | "purchase";
@@ -180,4 +237,79 @@ export interface DailyEcommerceTable {
   cart_orders: Generated<number>;
   price_sum: Generated<number>;
   price_count: Generated<number>;
+}
+
+export interface SiteGscConfigTable {
+  site_id: string;
+  property_url: string;
+  credentials_enc: string;
+  enabled: number;
+  start_day: string;
+  last_synced_day: string | null;
+  last_attempt_at: string | null;
+  sync_error: string | null;
+  version: string;
+  lease_token: string | null;
+  lease_until: Generated<number>;
+  updated_at: string;
+}
+
+interface GscDailyTable {
+  site_id: string;
+  property_url: string;
+  day: string;
+  clicks: number;
+  impressions: number;
+  position_sum: number;
+}
+
+export interface GscSiteDailyTable extends GscDailyTable {
+  search_type: string;
+}
+
+export interface GscQueryDailyTable extends GscDailyTable {
+  row_index: number;
+  query: string;
+  country: string;
+  device: string;
+  query_type: string;
+}
+
+export interface GscPageDailyTable extends GscDailyTable {
+  row_index: number;
+  page: string;
+  host: string;
+}
+
+export interface DashboardDailyTable {
+  site_id: string;
+  day: string;
+  entry_host: string;
+  entry_group: string;
+  referrer: string;
+  source: string;
+  medium: string;
+  kind: string;
+  value: string;
+  sessions: number;
+  visitors: number;
+  views: number;
+  engaged: number;
+  seconds: number;
+  key_events: number;
+  interest_sum: number;
+  interest_count: number;
+  zero_sessions: number;
+  repeat_sessions: number;
+}
+
+/** Advertising costs per site, UTC day and campaign (UTM triple in lower case, '' when not set). */
+export interface CampaignCostsTable {
+  site_id: string;
+  day: string;
+  source: string;
+  medium: string;
+  campaign: string;
+  currency: string;
+  cost: number;
 }

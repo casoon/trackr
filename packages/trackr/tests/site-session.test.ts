@@ -321,24 +321,37 @@ describe("forwarding", () => {
     const { saved, handler } = await forwardingSetup();
     const client = { ip: "203.0.113.7", ua: UA, country: "de" };
     const res = await handler(
-      forwarded(pageview({ siteId: "site-a", client })),
+      forwarded(
+        pageview({ siteId: "site-a", client, host: "Insights.EXAMPLE.com." }),
+      ),
     );
     expect(res.status).toBe(200);
     // Same visitor, sent directly from the browser
     await handler(
-      post(pageview({ siteId: "site-a" }), {
+      post(pageview({ siteId: "site-a", host: "insights.example.com" }), {
         origin: "https://example.com",
         "cf-connecting-ip": "203.0.113.7",
       }),
     );
     expect(saved[0]).toMatchObject({
       siteId: "site-a",
+      host: "insights.example.com",
       country: "DE",
       browser: "Chrome",
       os: "Windows",
     });
+    expect(saved[1].host).toBe("example.com");
     expect(saved[0].sessionId).toBe(saved[1].sessionId);
     expect(saved[0]).not.toHaveProperty("client");
+  });
+
+  it("omits a forwarded hostname outside the site's domains", async () => {
+    const { saved, handler } = await forwardingSetup();
+    const res = await handler(
+      forwarded(pageview({ siteId: "site-a", host: "example.com.evil.test" })),
+    );
+    expect(res.status).toBe(200);
+    expect(saved[0].host).toBeUndefined();
   });
 
   it("accepts every secret of the site (rotation)", async () => {
@@ -412,13 +425,16 @@ describe("forwarding", () => {
           "cf-ipcountry": "AT",
           ...headers,
         },
-        body: JSON.stringify(pageview({ siteId: "other" })),
+        body: JSON.stringify(
+          pageview({ siteId: "other", host: "other.example.com" }),
+        ),
       });
 
     const res = await forward(browser());
     expect(res.status).toBe(200);
     expect(saved[0]).toMatchObject({
       siteId: "site-a",
+      host: "www.example.com",
       country: "AT",
       browser: "Chrome",
     });

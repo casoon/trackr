@@ -58,6 +58,21 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
             </form>
           </div>
 
+          <details class="costs">
+            <summary>Advertising costs</summary>
+            <p class="small muted">CSV with the header <code>day,source,medium,campaign,currency,cost</code>. A row replaces the entry of the same day, campaign and currency.</p>
+            <form @submit.prevent="saveCosts(site, $event.target)">
+              <input name="csv" type="file" accept=".csv,text/csv" aria-label="Costs CSV" required />
+              <button>Upload</button>
+            </form>
+            <form @submit.prevent="deleteCosts(site, $event.target)">
+              <input name="from" type="date" aria-label="From" required /> –
+              <input name="to" type="date" aria-label="To" required />
+              <button>Delete costs</button>
+            </form>
+            <p class="small" x-show="costsMessage" x-text="costsMessage" role="status"></p>
+          </details>
+
           <div class="row">
             <span class="label">Forwarding secrets</span>
             <template x-for="s in site.secrets" :key="s.secret_hash">
@@ -67,6 +82,23 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
             </template>
             <button type="button" @click="newSecret(site)">New secret</button>
           </div>
+
+          <details class="gsc">
+            <summary>Google Search Console</summary>
+            <p class="small muted" x-show="site.gsc" role="status">
+              <span x-text="site.gsc?.last_synced_day ? `Imported through ${site.gsc.last_synced_day} (Pacific Time)` : 'Awaiting first sync'"></span>
+              <span x-show="site.gsc?.sync_error" x-text="`Sync error: ${site.gsc?.sync_error}`"></span>
+            </p>
+            <form class="row" @submit.prevent="saveGsc(site, $event.target)">
+              <label>Property <input name="property_url" :value="site.gsc?.property_url ?? ''" :placeholder="`sc-domain:${site.domain}`" required /></label>
+              <label>Start day <input name="start_day" type="date" :value="site.gsc?.start_day ?? ''" /></label>
+              <label>Service-account JSON <input name="gsc_key" type="file" accept="application/json,.json" /></label>
+              <label class="check"><input name="enabled" type="checkbox" :checked="site.gsc?.enabled ?? true" /> Sync enabled</label>
+              <button type="submit">Save connection</button>
+              <button type="button" x-show="site.gsc?.enabled" :disabled="gscSyncing !== null" @click="syncGsc(site)"
+                x-text="gscSyncing === site.id ? 'Syncing…' : 'Sync now'"></button>
+            </form>
+          </details>
 
           <div class="row">
             <span class="label">Short links</span>
@@ -88,6 +120,15 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
         <h3>Add a site</h3>
         <input name="name" placeholder="Name" aria-label="Name" required />
         <input name="domain" placeholder="example.com" aria-label="Domain" required />
+        <label>Analytics preset
+          <select name="preset">
+            <option value="minimal">Standard</option>
+            <option value="b2b-content">B2B and content</option>
+            <option value="local-shop-booking">Local shop and bookings</option>
+            <option value="ecommerce">Online shop</option>
+            <option value="docs-oss">Documentation and open source</option>
+          </select>
+        </label>
         <button>Add site</button>
       </form>
     </section>
@@ -138,6 +179,8 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
         users: [],
         shown: null,
         error: '',
+        costsMessage: '',
+        gscSyncing: null,
 
         async init() {
           const { user } = await window.trackrSession;
@@ -177,7 +220,7 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
         },
 
         async addSite(form) {
-          const ok = await this.call('POST', '/sites', { name: form.name.value, domain: form.domain.value });
+          const ok = await this.call('POST', '/sites', { name: form.name.value, domain: form.domain.value, preset: form.preset.value });
           if (ok) form.reset();
         },
 
@@ -186,9 +229,68 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
           if (!this.error) form.reset();
         },
 
+        async saveCosts(site, form) {
+          this.error = '';
+          this.costsMessage = '';
+          const res = await fetch(`/api/admin/sites/${site.id}/costs`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/csv' },
+            body: await form.elements.namedItem('csv').files[0].text(),
+          });
+          const data = await res.json().catch(() => null);
+          if (!res.ok) this.error = [data?.error, ...(data?.details ?? [])].filter(Boolean).join(' ') || `Failed (${res.status})`;
+          else {
+            this.costsMessage = `${data.saved} rows saved`;
+            form.reset();
+          }
+        },
+
+        async deleteCosts(site, form) {
+          this.error = '';
+          const from = form.elements.namedItem('from').value;
+          const to = form.elements.namedItem('to').value;
+          const res = await fetch(`/api/admin/sites/${site.id}/costs?from=${from}&to=${to}`, { method: 'DELETE' });
+          const data = await res.json().catch(() => null);
+          if (!res.ok) this.error = data?.error ?? `Failed (${res.status})`;
+          else this.costsMessage = `${data.deleted} rows deleted`;
+        },
+
         deleteSite(site) {
           if (confirm(`Delete ${site.name} with all its data? This cannot be undone.`)) {
             this.call('DELETE', `/sites/${site.id}`);
+          }
+        },
+
+        async saveGsc(site, form) {
+          this.error = '';
+          const fileInput = form.elements.namedItem('gsc_key');
+          const file = fileInput.files[0];
+          const body = {
+            property_url: form.elements.namedItem('property_url').value,
+            enabled: form.elements.namedItem('enabled').checked,
+          };
+          const start = form.elements.namedItem('start_day').value;
+          if (start) body.start_day = start;
+          if (file) {
+            try {
+              if (file.size > 16000) throw new Error();
+              body.service_account = JSON.parse(await file.text());
+            } catch {
+              this.error = 'Choose a valid service-account JSON file.';
+              return;
+            } finally {
+              fileInput.value = '';
+            }
+          }
+          await this.call('PATCH', `/sites/${site.id}/gsc`, body);
+        },
+
+        async syncGsc(site) {
+          this.gscSyncing = site.id;
+          try {
+            await this.call('POST', `/sites/${site.id}/gsc/sync`);
+          } finally {
+            this.gscSyncing = null;
           }
         },
 
@@ -235,6 +337,11 @@ import DashboardLayout from "../layouts/DashboardLayout.astro";
     .item header .danger { margin-left: auto; }
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
     .row form, .add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .gsc summary, .costs summary { cursor: pointer; font-weight: 600; }
+    .gsc .row { padding: 8px 0; }
+    .gsc .row label { display: grid; gap: 4px; }
+    .gsc .row .check { display: inline-flex; }
+    .gsc input[type="file"] { max-width: 100%; }
     .add { border-top: 1px solid rgb(0 0 0 / 0.08); padding-top: 16px; }
     .label { width: 160px; color: #515154; }
     .muted { color: #6e6e73; }

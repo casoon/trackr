@@ -1,6 +1,7 @@
 import type { SessionUser, TrackrStore } from "@casoon/trackr-store";
 import { d1Store } from "@casoon/trackr-store/d1";
 import { postgresStore } from "@casoon/trackr-store/postgres";
+import type { RenderChart } from "@trackr/shared/charts";
 import type { DemoEnv } from "./demo";
 
 export type Bindings = DemoEnv & {
@@ -12,6 +13,9 @@ export type Bindings = DemoEnv & {
   STORE?: TrackrStore;
   /** What to do with Global Privacy Control (`Sec-GPC: 1`): `count` (default), `drop` or `off` */
   TRACKR_GPC?: string;
+  /** Base64 AES-256 key for stored Search Console credentials. */
+  GSC_ENCRYPTION_KEY?: string;
+  CHART_RENDERER?: RenderChart;
 };
 
 /** The `TRACKR_GPC` setting as the library's `respectGpc`. */

@@ -90,7 +90,12 @@ describe("Analytics reads on D1", () => {
       { type: "engagement", props: { seconds: 30 } },
       chrome,
     );
-    await pageview("https://trackr.casoon.de/docs", T0 + 1000, {}, chrome);
+    await pageview(
+      "https://docs.trackr.casoon.de/docs",
+      T0 + 1000,
+      { referrer: "trackr.casoon.de" },
+      { ...chrome, Origin: "https://docs.trackr.casoon.de" },
+    );
     await pageview(
       "https://trackr.casoon.de/docs",
       T0 + 1500,
@@ -136,6 +141,25 @@ describe("Analytics reads on D1", () => {
       pageviews: 2,
       avg_duration: 15,
     });
+    expect(body.detailed_sources).toEqual([
+      { source: "Direct", sessions: 1, engaged_sessions: 0 },
+      { source: "GitHub", sessions: 1, engaged_sessions: 1 },
+    ]);
+    expect(body.landing_pages).toEqual([
+      { host: "trackr.casoon.de", url: "/", sessions: 2 },
+    ]);
+    expect(body.host_transitions).toEqual([
+      {
+        from_host: "trackr.casoon.de",
+        to_host: "docs.trackr.casoon.de",
+        transitions: 1,
+      },
+    ]);
+    const partial = await (
+      await get(`/stats/${DEMO_SITE_ID}?from=${T0 + 1000}&to=${T0 + 1500}`)
+    ).json();
+    expect(partial.landing_pages).toEqual([]);
+    expect(partial.host_transitions).toEqual(body.host_transitions);
     // The referrer is sent as a URL here; the client sends the host
     expect(body.channels).toEqual([
       { channel: "Direct", sessions: 1, engaged_sessions: 0, visitors: 1 },
@@ -157,7 +181,11 @@ describe("Analytics reads on D1", () => {
       source: "https://github.com/",
       visitors: 1,
     });
-    expect(body.sources).toContainEqual({ source: "direct", visitors: 2 });
+    expect(body.sources).toContainEqual({ source: "direct", visitors: 1 });
+    expect(body.sources).not.toContainEqual({
+      source: "trackr.casoon.de",
+      visitors: 1,
+    });
     expect(body.utm_campaigns).toEqual([
       {
         source: "github",
@@ -167,6 +195,164 @@ describe("Analytics reads on D1", () => {
         pageviews: 1,
       },
     ]);
+  });
+
+  it("GET /stats counts an explicit AI source on the session landing page", async () => {
+    await pageview("/", T0, { utm: { source: "chatgpt.com" } });
+    await pageview("/second", T0 + 1000, { referrer: "google.de" });
+    const res = await getAt(T0 + 2000, `/stats/${DEMO_SITE_ID}${range}`);
+    expect(res.status).toBe(200);
+    expect((await res.json()).detailed_sources).toEqual([
+      { source: "AI Search & Assistants", sessions: 1, engaged_sessions: 1 },
+    ]);
+  });
+
+  it("compares stats and behavior by aligned weekday and row identity", async () => {
+    await pageview("/", T0 - 7 * DAY);
+    await pageview("/", T0);
+    await pageview("/", T0 + 1000, {}, { "CF-Connecting-IP": "203.0.113.1" });
+    await pageview("/new", T0 + 1500);
+    const url = (route: string, compare: string) =>
+      `/${route}/${DEMO_SITE_ID}?from=${T0}&to=${T0 + 2000}&compare=${compare}`;
+    const request = (route: string, compare: string) =>
+      getAt(T0 + 2000, url(route, compare));
+
+    const stats = await (await request("stats", "previous")).json();
+    expect(stats.comparison).toMatchObject({
+      from: T0 - 7 * DAY,
+      to: T0 + 2000 - 7 * DAY,
+    });
+    expect(stats.overview.prev).toMatchObject({ pageviews: 1, sessions: 1 });
+    expect(stats.overview.prev).not.toHaveProperty("live");
+    expect(stats.overview.delta_pct).toMatchObject({
+      pageviews: 200,
+      events: null,
+    });
+    expect(stats.timeseries[0]).toMatchObject({
+      prev: { pageviews: 1 },
+      delta_pct: { pageviews: 200 },
+    });
+    expect(stats.top_pages).toContainEqual(
+      expect.objectContaining({
+        url: "/new",
+        prev: expect.objectContaining({ pageviews: null }),
+      }),
+    );
+    const annualStats = await (await request("stats", "year")).json();
+    expect(annualStats.comparison.from).toBe(T0 - 364 * DAY);
+    expect(annualStats.overview.delta_pct.pageviews).toBeNull();
+
+    const behavior = await (await request("behavior", "previous")).json();
+    expect(behavior.comparison.available).toBe(true);
+    expect(behavior.entry_pages[0]).toMatchObject({
+      url: "/",
+      entries: 2,
+      prev: { entries: 1 },
+      delta_pct: { entries: 100 },
+    });
+    const annualBehavior = await (await request("behavior", "year")).json();
+    expect(annualBehavior.comparison).toMatchObject({
+      from: T0 - 364 * DAY,
+      available: false,
+    });
+    expect(await (await request("stats", "none")).json()).not.toHaveProperty(
+      "comparison",
+    );
+  });
+
+  it("reports daily quality and bot counters after raw events expire", async () => {
+    await pageview(
+      "/",
+      T0,
+      { referrer: "news.example.org" },
+      { "CF-IPCountry": "DE" },
+    );
+    await pageview(
+      "/docs",
+      T0 + 1000,
+      {},
+      {
+        "CF-Connecting-IP": "203.0.113.1",
+        Origin: "https://docs.trackr.casoon.de",
+      },
+    );
+    await pageview(
+      "/docs",
+      T0 + 2000,
+      { type: "engagement", props: { seconds: 22 } },
+      {
+        "CF-Connecting-IP": "203.0.113.1",
+        Origin: "https://docs.trackr.casoon.de",
+      },
+    );
+
+    const bot = {
+      "User-Agent": "Mozilla/5.0 (compatible; GPTBot/9.9; private input)",
+    };
+    const payload = {
+      siteId: DEMO_SITE_ID,
+      type: "pageview",
+      url: "/",
+      ts: T0,
+    };
+    await at(T0, async () => {
+      expect((await post("/collect", payload, bot)).status).toBe(200);
+      expect((await post("/collect", payload, bot)).status).toBe(200);
+      expect(
+        (await post("/collect", payload, { ...bot, "Sec-GPC": "1" })).status,
+      ).toBe(200);
+      expect(
+        (
+          await post("/collect", payload, {
+            ...bot,
+            Origin: "https://foreign.example",
+          })
+        ).status,
+      ).toBe(403);
+    });
+    const path = `/quality/${DEMO_SITE_ID}?from=${T0 - 1}&to=${T0 + 3000}`;
+    const response = await getAt(T0 + 3000, path);
+    expect(response.status).toBe(200);
+    const raw = await response.json();
+    expect(raw.overview).toMatchObject({
+      sessions: 2,
+      pageviews: 2,
+      non_engaged_sessions: 1,
+      single_page_zero_seconds: 1,
+      bounce_rate: 50,
+      views_per_session: 1,
+      avg_session_duration: 11,
+      bot_hits: 2,
+    });
+    expect(raw.breakdown).toContainEqual(
+      expect.objectContaining({
+        day: "2026-10-01",
+        host: "trackr.casoon.de",
+        country: "DE",
+        referrer: "news.example.org",
+        non_engaged_sessions: 1,
+        single_page_zero_seconds: 1,
+      }),
+    );
+    expect(raw.bots).toEqual([
+      {
+        day: "2026-10-01",
+        host: "trackr.casoon.de",
+        bot_category: "ai_crawler",
+        bot_name: "GPTBot",
+        hits: 2,
+      },
+    ]);
+    const later = T0 + 61 * DAY;
+    await app.scheduled(
+      { scheduledTime: later } as ScheduledController,
+      demoEnv(),
+    );
+    const rolledUp = await (await getAt(later, path)).json();
+    expect(rolledUp.overview).toEqual(raw.overview);
+    expect(rolledUp.timeseries).toEqual(raw.timeseries);
+    expect(rolledUp.breakdown).toEqual(expect.arrayContaining(raw.breakdown));
+    expect(rolledUp.bots).toEqual(raw.bots);
   });
 
   it("GET /stats counts live visitors of the last five minutes", async () => {
@@ -517,6 +703,9 @@ describe("Analytics reads on D1", () => {
         orders: 1,
         revenue: 30,
         conversion_rate: 100,
+        cost: 0,
+        roas: null,
+        cost_per_order: null,
       },
       {
         source: "google",
@@ -526,6 +715,9 @@ describe("Analytics reads on D1", () => {
         orders: 1,
         revenue: 15,
         conversion_rate: null,
+        cost: 0,
+        roas: null,
+        cost_per_order: null,
       },
     ]);
     expect(body.coupons).toEqual([

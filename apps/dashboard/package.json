@@ -9,19 +9,21 @@
     "dev": "astro dev",
     "dev:worker": "astro build && wrangler dev --port 8787",
     "build": "astro build",
-    "build:node": "astro build && rm -rf dist-node && tsup && cp -R dist dist-node/public && mkdir -p dist-node/migrations && cp -R ../../packages/store/migrations/postgres dist-node/migrations/",
+    "build:node": "astro build && rm -rf dist-node && tsup && cp node_modules/@casoon/chartlet/src/chartlet.wasm dist-node/chartlet.wasm && cp -R dist dist-node/public && mkdir -p dist-node/migrations && cp -R ../../packages/store/migrations/postgres dist-node/migrations/",
     "start": "node dist-node/server.js",
     "deploy": "astro build && wrangler deploy",
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json"
   },
   "dependencies": {
+    "@casoon/chartlet": "~0.28.0",
     "@casoon/trackr-store": "workspace:*",
     "@hono/node-server": "^2.1.0",
     "@tailwindcss/vite": "^4.3.5",
     "@trackr/api": "workspace:*",
+    "@trackr/shared": "workspace:*",
     "alpinejs": "^3.17.5",
     "astro": "^7.4.12",
     "hono": "^4.13.19",

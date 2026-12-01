@@ -14,6 +14,7 @@ describe("postgres adapter — save INSERT shape", () => {
     const event: TrackrEvent = {
       type: "pageview",
       url: "/test",
+      host: "www.example.com",
       referrer: "example.com",
       country: "DE",
       device: "desktop",
@@ -29,6 +30,8 @@ describe("postgres adapter — save INSERT shape", () => {
     const [sql, params] = client.query.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain("os");
     expect(params[7]).toBe("Windows");
+    expect(sql).toContain("host");
+    expect(params[12]).toBe("www.example.com");
   });
 
   it("inserts utm as JSON string when present", async () => {

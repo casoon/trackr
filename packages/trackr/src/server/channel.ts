@@ -2,6 +2,8 @@
 // session's first pageview and its UTM parameters. Simplified: no ad click IDs, and the
 // site lists below cover the common sites, not GA's full lists.
 
+import { hostAllowed, pageUrlHost } from "./context.js";
+
 export type ChannelGroup =
   | "Direct"
   | "Organic Search"
@@ -40,6 +42,8 @@ const SOCIAL = names(
 );
 const VIDEO = names("youtube youtu vimeo twitch dailymotion");
 const SHOPPING = names("amazon ebay idealo etsy otto zalando");
+const PAID_MEDIUM = /^(.*cp.*|ppc|retargeting|paid.*)$/;
+const DISPLAY_MEDIUM = /^(display|banner|expandable|interstitial|cpm)$/;
 const EXACT: Record<string, Set<string>> = {
   social: new Set(["t.co", "x.com"]),
 };
@@ -63,12 +67,8 @@ export function channelGroup(
   input: ChannelInput,
   ownHosts: string[] = [],
 ): ChannelGroup {
-  let referrer = input.referrer?.toLowerCase() || "";
-  if (
-    ownHosts.some((host) => referrer === host || referrer.endsWith(`.${host}`))
-  ) {
-    referrer = "";
-  }
+  const referrerHost = input.referrer?.toLowerCase().replace(/\.$/, "") || "";
+  const referrer = hostAllowed(referrerHost, ownHosts) ? "" : referrerHost;
   const source = (input.source || referrer).toLowerCase();
   const medium = (
     input.medium || (input.source ? "" : referrer ? "referral" : "")
@@ -82,14 +82,14 @@ export function channelGroup(
   const video = matches(source, VIDEO);
   const shopping = matches(source, SHOPPING) || /shop|shopping/.test(campaign);
 
-  if (/^(.*cp.*|ppc|retargeting|paid.*)$/.test(medium)) {
+  if (PAID_MEDIUM.test(medium)) {
     if (shopping) return "Paid Shopping";
     if (search) return "Paid Search";
     if (social) return "Paid Social";
     if (video) return "Paid Video";
     return "Paid Other";
   }
-  if (/^(display|banner|expandable|interstitial|cpm)$/.test(medium)) {
+  if (DISPLAY_MEDIUM.test(medium)) {
     return "Display";
   }
   if (shopping) return "Organic Shopping";
@@ -117,4 +117,135 @@ export function channelGroup(
     return "Mobile Push Notifications";
   }
   return "Unassigned";
+}
+
+export type DetailedSource =
+  | "AI Search & Assistants"
+  | "Google Organic Search"
+  | "Other Search Engines"
+  | "Paid Campaigns"
+  | "LinkedIn"
+  | "GitHub"
+  | "Social Media"
+  | "Direct"
+  | "External Referrals"
+  | "Other";
+
+const AI_SOURCES = [
+  "chatgpt",
+  "chatgpt.com",
+  "openai",
+  "openai.com",
+  "perplexity",
+  "perplexity.ai",
+  "claude",
+  "claude.ai",
+  "anthropic",
+  "anthropic.com",
+  "copilot",
+  "copilot.microsoft.com",
+  "gemini",
+  "gemini.google.com",
+  "bard",
+  "bard.google.com",
+  "you.com",
+  "phind",
+  "phind.com",
+  "kagi",
+  "kagi.com",
+  "poe",
+  "poe.com",
+  "meta.ai",
+  "grok",
+  "grok.com",
+  "deepseek",
+  "deepseek.com",
+  "mistral",
+  "mistral.ai",
+];
+const LINKEDIN_SOURCES = ["linkedin", "linkedin.com", "lnkd.in"];
+const GITHUB_SOURCES = ["github", "github.com"];
+const OTHER_SEARCH_HOSTS = [
+  "bing.com",
+  "duckduckgo.com",
+  "ecosia.org",
+  "qwant.com",
+  "startpage.com",
+  "search.brave.com",
+  "yahoo.com",
+  "yahoo.co.jp",
+  "yandex.com",
+  "yandex.ru",
+  "baidu.com",
+  "ask.com",
+  "aol.com",
+  "naver.com",
+  "seznam.cz",
+];
+const GOOGLE_SEARCH =
+  /^(?:google|(?:.+\.)?google\.(?:com|[a-z]{2}|(?:co|com)\.[a-z]{2}))$/;
+
+function matchesProvider(source: string, providers: string[]): boolean {
+  return providers.some(
+    (name) =>
+      source === name || (name.includes(".") && source.endsWith(`.${name}`)),
+  );
+}
+
+function normalizeSource(value: string | null | undefined): string {
+  const source = value?.trim().toLowerCase() || "";
+  const host = /^https?:\/\//.test(source) ? pageUrlHost(source) : undefined;
+  return (host ?? source).replace(/\.$/, "");
+}
+
+/** Reporting categories from the landing page, using an explicit UTM source when present. */
+export function detailedSource(
+  input: ChannelInput,
+  ownHosts: string[] = [],
+): DetailedSource {
+  const referrerHost = normalizeSource(input.referrer);
+  const referrer = hostAllowed(referrerHost, ownHosts) ? "" : referrerHost;
+  const utmSource = normalizeSource(input.source);
+  const source = utmSource || referrer;
+  const medium =
+    input.medium?.trim().toLowerCase() ||
+    (utmSource || !referrer ? "" : "referral");
+
+  if (matchesProvider(source, AI_SOURCES)) return "AI Search & Assistants";
+  if (
+    PAID_MEDIUM.test(medium) ||
+    DISPLAY_MEDIUM.test(medium) ||
+    medium === "ads"
+  ) {
+    return "Paid Campaigns";
+  }
+  if (medium === "organic" || medium === "" || medium === "referral") {
+    if (GOOGLE_SEARCH.test(source)) return "Google Organic Search";
+    if (
+      medium === "organic" ||
+      SEARCH.has(source) ||
+      matchesProvider(source, OTHER_SEARCH_HOSTS)
+    ) {
+      return "Other Search Engines";
+    }
+  }
+  if (matchesProvider(source, LINKEDIN_SOURCES)) return "LinkedIn";
+  if (matchesProvider(source, GITHUB_SOURCES)) return "GitHub";
+  if (
+    matches(source, SOCIAL, EXACT.social) ||
+    matches(source, VIDEO) ||
+    /^(social|social-network|social-media|sm|social network|social media)$/.test(
+      medium,
+    )
+  ) {
+    return "Social Media";
+  }
+  if (
+    (!source || source === "direct" || source === "(direct)") &&
+    (!medium || medium === "none" || medium === "(none)")
+  ) {
+    return "Direct";
+  }
+  if (/^(referral|app|link)$/.test(medium)) return "External Referrals";
+  return "Other";
 }

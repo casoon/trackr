@@ -9,6 +9,7 @@ services:
       DATABASE_URL: postgres://trackr:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/trackr
       # The address users open, e.g. https://trackr.example.com behind a TLS proxy
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      GSC_ENCRYPTION_KEY: ${GSC_ENCRYPTION_KEY:-}
     depends_on:
       db:
         condition: service_healthy

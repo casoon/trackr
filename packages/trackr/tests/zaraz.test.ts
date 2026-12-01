@@ -105,6 +105,7 @@ describe("Zaraz component", () => {
     expect(saved[1]).toMatchObject({
       type: "event",
       name: "signup",
+      host: "example.com",
       props: { plan: "pro", seats: 3 },
     });
     expect(saved[1].sessionId).toBe(saved[0].sessionId);

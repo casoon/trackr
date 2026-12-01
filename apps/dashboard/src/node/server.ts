@@ -6,11 +6,14 @@
 //                 TLS-terminating proxy so cookies are Secure and the origin check matches
 //   PORT          default 3000
 //   DEMO_SITE_ID  a site anyone may read without signing in (optional)
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { type ChartRenderer, createRenderer } from "@casoon/chartlet/wasm";
 import { migratePostgres } from "@casoon/trackr-store/migrate";
 import { postgresStore } from "@casoon/trackr-store/postgres";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { type Bindings, runMaintenance } from "@trackr/api";
 import { Hono } from "hono";
 import { portalFetch } from "../portal";
 import { MIGRATIONS_DIR, requireEnv } from "./env";
@@ -26,9 +29,21 @@ if (applied.length)
   console.log(`trackr: migrations applied: ${applied.join(", ")}`);
 
 const store = postgresStore(databaseUrl, { max: 10 });
-const env = {
+let chartlet: ChartRenderer | undefined;
+const env: Bindings = {
   STORE: store,
   DEMO_SITE_ID: process.env.DEMO_SITE_ID || undefined,
+  GSC_ENCRYPTION_KEY: process.env.GSC_ENCRYPTION_KEY,
+  CHART_RENDERER: (spec, options) => {
+    chartlet ??= createRenderer(
+      new WebAssembly.Module(
+        new Uint8Array(
+          readFileSync(new URL("./chartlet.wasm", import.meta.url)),
+        ),
+      ),
+    );
+    return chartlet.renderChart(spec, options).content;
+  },
 };
 
 // The Astro build, copied next to this file by `pnpm build:node`.
@@ -70,8 +85,7 @@ function scheduleMaintenance(): void {
   if (next.getTime() <= Date.now()) next.setUTCDate(next.getUTCDate() + 1);
   setTimeout(async () => {
     try {
-      const deleted = await store.maintain(Date.now());
-      console.log(`trackr maintain: ${deleted} raw events deleted`);
+      await runMaintenance(env, Date.now());
     } catch (error) {
       console.error("trackr maintain failed:", error);
     }

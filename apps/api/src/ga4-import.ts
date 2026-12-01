@@ -3,14 +3,13 @@
 // (RS256, WebCrypto), which is exchanged for an access token. The key is only used for
 // the request and never stored. Mapping and its limits: docs/guides/ga4-import.md.
 import type { ImportRow } from "@casoon/trackr-store";
+import {
+  googleErrorMessage,
+  googleServiceAccountToken,
+  type ServiceAccountKey,
+} from "./google-auth";
 
-/** The fields of a service-account key file that the import needs. */
-export interface ServiceAccountKey {
-  client_email: string;
-  private_key: string;
-  private_key_id?: string;
-  token_uri?: string;
-}
+export type { ServiceAccountKey } from "./google-auth";
 
 export interface Ga4ImportOptions {
   key: ServiceAccountKey;
@@ -200,7 +199,7 @@ export async function fetchGa4Daily(
   options: Ga4ImportOptions,
 ): Promise<Ga4ImportResult> {
   const fetchFn = options.fetch ?? fetch;
-  const token = await accessToken(options.key, fetchFn);
+  const token = await googleServiceAccountToken(options.key, SCOPE, fetchFn);
   const warnings: string[] = [];
   // Rows of one day and dimension value can repeat (referrer hosts, mapped names): summed
   const merged = new Map<string, ImportRow>();
@@ -277,7 +276,9 @@ async function* runReport(
       },
     );
     if (!res.ok) {
-      throw new Error(`GA4 Data API: ${res.status} ${await errorMessage(res)}`);
+      throw new Error(
+        `GA4 Data API: ${res.status} ${await googleErrorMessage(res)}`,
+      );
     }
     const data = (await res.json()) as {
       rows?: {
@@ -308,83 +309,10 @@ async function* runReport(
   }
 }
 
-/** Exchanges a JWT signed with the service account's key for an access token. */
-async function accessToken(
-  key: ServiceAccountKey,
-  fetchFn: typeof fetch,
-): Promise<string> {
-  const tokenUri = key.token_uri ?? "https://oauth2.googleapis.com/token";
-  const now = Math.floor(Date.now() / 1000);
-  const header = { alg: "RS256", typ: "JWT", kid: key.private_key_id };
-  const claims = {
-    iss: key.client_email,
-    scope: SCOPE,
-    aud: tokenUri,
-    iat: now,
-    exp: now + 3600,
-  };
-  const unsigned = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(claims))}`;
-  const signingKey = await crypto.subtle.importKey(
-    "pkcs8",
-    pemToDer(key.private_key),
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign(
-    "RSASSA-PKCS1-v1_5",
-    signingKey,
-    new TextEncoder().encode(unsigned),
-  );
-  const res = await fetchFn(tokenUri, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion: `${unsigned}.${base64url(new Uint8Array(signature))}`,
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(`Google sign-in: ${res.status} ${await errorMessage(res)}`);
-  }
-  return ((await res.json()) as { access_token: string }).access_token;
-}
-
-async function errorMessage(res: Response): Promise<string> {
-  const text = await res.text();
-  try {
-    // Token errors: { error, error_description }; Data API errors: { error: { message } }
-    const { error, error_description } = JSON.parse(text);
-    return (
-      (typeof error === "string"
-        ? (error_description ?? error)
-        : error?.message) ?? text
-    );
-  } catch {
-    return text;
-  }
-}
-
 function hostOf(url: string): string | null {
   try {
     return new URL(url).hostname || null;
   } catch {
     return null;
   }
-}
-
-function pemToDer(pem: string): ArrayBuffer {
-  const body = pem.replace(/-----[^-]+-----|\s/g, "");
-  return Uint8Array.from(atob(body), (c) => c.charCodeAt(0)).buffer;
-}
-
-function base64url(input: string | Uint8Array): string {
-  const bytes =
-    typeof input === "string" ? new TextEncoder().encode(input) : input;
-  let binary = "";
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
 }

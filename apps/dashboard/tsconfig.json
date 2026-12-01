@@ -1,14 +1,13 @@
 {
   "extends": "astro/tsconfigs/strict",
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
-      "@components/*": ["src/components/*"],
-      "@layouts/*": ["src/layouts/*"]
+      "@/*": ["./src/*"],
+      "@components/*": ["./src/components/*"],
+      "@layouts/*": ["./src/layouts/*"]
     },
     "types": ["@cloudflare/workers-types", "node"]
   },
   "include": [".astro/types.d.ts", "**/*"],
-  "exclude": ["dist", "dist-node"]
+  "exclude": ["dist", "dist-node", "src/reports.ts"]
 }

@@ -29,8 +29,8 @@ export function postgres(
     async save(event: TrackrEvent): Promise<void> {
       const db = await getClient();
       await db.query(
-        `INSERT INTO trackr_events (type, name, url, referrer_domain, country, device, browser, os, session_id, utm, props, ts)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, to_timestamp($12 / 1000.0))`,
+        `INSERT INTO trackr_events (type, name, url, referrer_domain, country, device, browser, os, session_id, utm, props, ts, host)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, to_timestamp($12 / 1000.0), $13)`,
         [
           event.type,
           event.name || null,
@@ -44,6 +44,7 @@ export function postgres(
           event.utm ? JSON.stringify(event.utm) : null,
           JSON.stringify(event.props || {}),
           event.ts,
+          event.host ?? null,
         ],
       );
     },

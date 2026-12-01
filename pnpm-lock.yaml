@@ -48,6 +48,9 @@ importers:
 
   apps/dashboard:
     dependencies:
+      '@casoon/chartlet':
+        specifier: ~0.28.0
+        version: 0.28.0(astro@7.4.12(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@casoon/trackr-store':
         specifier: workspace:*
         version: link:../../packages/store
@@ -60,6 +63,9 @@ importers:
       '@trackr/api':
         specifier: workspace:*
         version: link:../api
+      '@trackr/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       alpinejs:
         specifier: ^3.17.5
         version: 3.17.5
@@ -395,6 +401,16 @@ packages:
   '@capsizecss/unpack@4.0.1':
     resolution: {integrity: sha512-CuNiSqg7+e1cO/GjffyMOm5Tt2jUF9CWHHnvQ/UkqvtkGfHdgwEC0wpmq7fkN3gxwpRnrAN0WzO3vREKmNolMQ==}
     engines: {node: '>=18'}
+
+  '@casoon/chartlet@0.28.0':
+    resolution: {integrity: sha512-BQRB528++lxGRLBTWVAwbBy4h+7OEyISiInzqQj0Z9g54LvDVsGy1b3bFR3Ptjk3GRHsZ29FCPcAng22tHFKAg==}
+    engines: {node: '>=22.12.0'}
+    hasBin: true
+    peerDependencies:
+      astro: '>=6.0.0'
+    peerDependenciesMeta:
+      astro:
+        optional: true
 
   '@clack/core@1.6.0':
     resolution: {integrity: sha512-4GZynIB2IIe431odxesswvWTCP6orvqd6e2b07b3VFWBQRqUqIHc/EPIZwFoKS692QBp+ooPuXKaJV8g4kXuYA==}
@@ -2566,6 +2582,10 @@ snapshots:
   '@capsizecss/unpack@4.0.1':
     dependencies:
       fontkitten: 1.0.3
+
+  '@casoon/chartlet@0.28.0(astro@7.4.12(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+    optionalDependencies:
+      astro: 7.4.12(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
   '@clack/core@1.6.0':
     dependencies:

@@ -6,6 +6,7 @@ export default defineConfig([
     entry: [
       "src/index.ts",
       "src/client/index.ts",
+      "src/client/interactions.ts",
       "src/server/index.ts",
       "src/storage/postgres.ts",
       "src/storage/api.ts",

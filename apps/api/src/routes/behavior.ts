@@ -1,6 +1,8 @@
+import { rawDataStart } from "@casoon/trackr-store";
 import { Hono } from "hono";
 import { mayRead } from "../auth";
 import type { AppEnv } from "../db";
+import { compareBehavior, comparisonRange } from "./comparison";
 
 const behavior = new Hono<AppEnv>();
 
@@ -21,9 +23,27 @@ behavior.get("/:siteId", async (c) => {
       return c.json({ error: "Invalid siteId" }, 403);
     }
 
-    const behaviorData = await store.behavior(siteId, { from, to });
+    const range = { from, to };
+    const previousRange = comparisonRange(range, c.req.query("compare"));
+    const current = await store.behavior(siteId, range);
+    let response: typeof current & { comparison?: object } = current;
+    if (previousRange) {
+      const cutoff = rawDataStart(Date.now(), site.retention_days);
+      if (range.from < cutoff || previousRange.from < cutoff) {
+        response = {
+          ...current,
+          comparison: { ...previousRange, available: false },
+        };
+      } else {
+        const previous = await store.behavior(siteId, previousRange);
+        response = {
+          ...compareBehavior(current, previous),
+          comparison: { ...previousRange, ...previous, available: true },
+        };
+      }
+    }
 
-    return c.json(behaviorData, {
+    return c.json(response, {
       headers: {
         "Cache-Control": "private, max-age=60",
       },

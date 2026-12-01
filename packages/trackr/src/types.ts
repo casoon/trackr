@@ -3,6 +3,8 @@ export interface TrackrEvent {
   type: "pageview" | "event" | "engagement";
   name?: string;
   url: string;
+  /** Hostname of the tracked page, without its port. */
+  host?: string;
   referrer?: string;
   country?: string;
   device?: "desktop" | "mobile" | "tablet";
@@ -67,10 +69,26 @@ export interface SiteInfo {
   forwardSecrets?: string[];
 }
 
+export interface BotHit {
+  siteId: string;
+  host?: string;
+  day: string;
+  category:
+    | "search_crawler"
+    | "ai_crawler"
+    | "ai_fetcher"
+    | "scraper"
+    | "unknown_bot";
+  /** A canonical, predefined name. Never the raw User-Agent. */
+  name: string;
+}
+
 export interface HandlerConfig {
   storage: StorageAdapter;
   privacy?: PrivacyConfig;
   botFilter?: boolean;
+  /** Counts recognized bot requests in aggregate. They are excluded from visit events. */
+  onBot?: (hit: BotHit) => Promise<void>;
   /**
    * Salt for the daily session ID. Without it, events carry no session ID at all:
    * trackr never stores an unsalted hash.

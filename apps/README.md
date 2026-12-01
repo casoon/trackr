@@ -107,15 +107,66 @@ Signed-in users pick the site in the header (`?site=<id>` in the URL); without s
 the dashboard shows the public demo site, or the sign-in page at `/login/` if there is none.
 An admin of an installation without sites starts in the admin area.
 
-- Overview: users, sessions, views, engagement and bounce rate, average engagement time, live users, trend chart (24h / 7d / 30d / 90d), top pages, countries, browsers, OS
-- Traffic sources: channel groups, referrers, UTM campaigns, countries
-- User behavior: scroll depth, engagement time, entry and exit pages, page flow, custom events
-- E-commerce: revenue, orders, funnel, top products
+The core reports are Overview, Pages & Content, Sources & AI, Quality & Bots,
+Growth, and Insights. Each site can also show Topics & Interests, Conversions &
+Funnels, E-commerce, and SEO & Search. The navigation follows the site's data and
+rules. Search Console always requires an account with access to the site, including
+on a public demo site.
+
+Choose a date preset or custom range and compare it with the previous period or year.
+Dates are UTC and comparisons align weekdays. Host, content group, and detailed
+traffic source can be combined. They select sessions and funnels by their entry.
+The site, dates, and filters are stored in the report URL. Shop financial metrics
+cover the whole site. Search Console totals cover the whole property, and the host
+filter narrows its page list. The dashboard shows site-wide daily unique visitors
+with no entry filters. Migration 0017 preserves the detailed entry breakdowns on
+each maintenance run while raw data is available.
+
+Chartlet renders on the server for Worker and Node, with data tables and a
+light-theme print view. The portal exposes
+`GET /api/sites/:siteId/capabilities`, `GET /api/dashboard/:siteId/:view`,
+`GET /api/insights/:siteId`, and `GET /api/charts/:siteId/:key` (optional
+`view` and `format=html|svg|spec`). Reports share the date and filter parameters. Add `format=markdown` to a dashboard
+report to download its metrics, tables, insights and chart data. In the portal,
+**PDF exportieren** opens the print dialog, where **Save as PDF** creates a file
+with light charts and the complete report tables. Both exports use the selected
+website, date range, comparison and filters.
+
+Insights are rule-based. Search Console quick wins use positions 4–15, the site's
+minimum impressions and CTR below 1%. Contact findings require at least 20 contact
+page views. Funnel findings require at least 20 sessions at the preceding step
+and a drop of at least 50%. Referral findings require at least ten sessions and
+95% bounce. Articles with 20 daily visitors and observed AI referrals or crawler
+requests can produce recommendations. The report includes the observation,
+priority and a concrete action for each finding.
+
+## Parallel pilot
+
+The CASOON deployment uses `apps/dashboard/wrangler.pilot.toml` with a separate,
+EU-bound D1 database. There is no public demo in this installation. Its two
+entries cover `casoon.de`, `www.casoon.de`, `insights.casoon.de`, and
+`satower-mosterei.de` with its `www` host. Raw events have a 30-day retention.
+The pilot discards requests that send Global Privacy Control.
+
+1. Identify the existing analytics stream for each site and verify that both
+   are producing data. Record the site, included hostnames, GA4 property time
+   zone, and the contact or booking events used in the existing reports.
+2. Connect the websites through the [first-party integration](../docs/guides/astro.md).
+   Use the pilot's `/api/collect` and a distinct forwarding secret per site.
+   Verify one navigation, one interaction and one GPC-enabled visit on each site.
+   Keep the existing consent and measurement configuration active.
+3. Compare complete days for the same hosts and page paths. Start with pageviews
+   and sessions, then check contact or booking events and top referrers.
+   Trackr counts visitors as daily uniques and GA4 may use a consented subset.
+   Record those differences separately from missing events or broken forwarding.
+4. Review the overlap with the site owners before removing the legacy measurement.
+   Recheck the live pages and the Trackr collector after the cutover.
+
 
 ## Tech Stack
 
 - **API:** Hono, under `/api` of the portal
-- **Frontend:** Astro (static build) + Alpine.js + Chart.js
+- **Frontend:** Astro (static build), server-rendered Chartlet charts, and Alpine.js in account screens
 - **Database:** Cloudflare D1 (`trackr`, binding `DB`) or Postgres through Hyperdrive (binding `HYPERDRIVE`); in Docker, Postgres (`DATABASE_URL`). Read and written only through `@casoon/trackr-store` (`packages/store`)
 - **Deployment:** one Cloudflare Worker (`trackr-dashboard`), or the Docker image (`Dockerfile`, `compose.yaml`)
 
@@ -288,10 +339,101 @@ are unique across sites.
 }
 ```
 
+`detailed_sources` reports sessions and engaged sessions by first-page source,
+including AI Search & Assistants, Google Organic Search, Other Search Engines,
+GitHub and LinkedIn. An explicit UTM source takes precedence over the referrer.
+The report uses the same source rollups as `channels` and covers trackr sessions
+with source information. Imported GA4 channel totals still appear in `channels`.
+
+`landing_pages` lists the top 10 entry pages as `{ host, url, sessions }`. A
+session counts once, at its first pageview. Older events without a hostname can
+appear with `host: null`. `host_transitions` lists `{ from_host, to_host, transitions }`
+for consecutive pageviews on different known hosts within the same UTC-day session.
+A transition is counted at the destination pageview. Both reports use trackr
+events and their daily rollups. Days whose raw events expired before these
+reports were rolled up have no navigation figures.
+
+### Period comparisons
+
+`/stats/:siteId` and `/behavior/:siteId` accept `compare=previous|year|none`.
+Previous moves the inclusive range back by the minimum number of whole weeks
+that covers its length. Year moves it back by 52 weeks. The response includes
+the prior range and report under `comparison`, plus `prev` and `delta_pct` maps
+on current rows and metric blocks. A missing row from the prior report or a
+zero baseline yields a null percentage. Live visitors are outside the comparison.
+Behavior comparisons require raw data for both periods. If either starts before
+the retention cutoff, `comparison.available` is false.
+
+### Traffic quality
+
+`GET /quality/:siteId?from=&to=` returns session quality by UTC day and by
+landing host, country and source. Single-page, zero-second sessions and
+non-engaged sessions are separate signals. Totals survive raw-data retention.
+Historic days without a quality rollup have no quality data.
+
+Recognized crawler and scraper requests reaching collection or the pixel are
+counted by UTC day, hostname, category and canonical bot name and excluded from
+visit events. The bot report includes whole days even for partial-day ranges.
+The User-Agent signature identifies bots heuristically. The counters store
+no raw User-Agent, IP address or session ID.
+
+### Site rules and funnels
+
+New sites can select a preset in the admin. For an existing site, use
+`GET /admin/sites/:id/rules` to read the configuration and
+`PATCH /admin/sites/:id/rules` to replace it. Send a preset such as
+`{ "preset": "b2b-content" }` or a full configuration with arrays named
+`content_groups`, `intent_rules`, `interest_weights`, `key_events` and `funnels`.
+The optional `source_overrides` array maps sources to custom labels in
+`/stats`, using entries such as
+`{ "label": "Code hosting", "sources": ["github.com", "github"] }`.
+
+Path rules match an exact path or a prefix ending in `*`. Higher priority wins
+and list order breaks ties. Content rules have a `name` and a `businessRelevant`
+flag. Intent rules have a `name`. Interest rules have a `score` from 0 to 100.
+Key events have an `eventName`, `label` and `category`. Classification and
+key-event flags are saved as events arrive.
+
+`GET /intent/:siteId` reports interest scores, key-event counts, content groups,
+intents and pages marked as business relevant. `GET /funnels/:siteId` reports
+consecutive steps reached by timestamp within a UTC day and a 30-minute inactivity
+window. A step accepts paths, content groups (`field: "content_group"`), named
+events or shop event types via its `match` array. Each event can advance one step.
+An example booking funnel is:
+
+```json
+{
+  "id": "booking",
+  "name": "Appointment booking",
+  "steps": [
+    { "label": "Appointments", "type": "pageview", "match": ["/termine*"] },
+    { "label": "Select", "type": "event", "match": ["booking_slot_select"] },
+    { "label": "Confirm", "type": "event", "match": ["booking_confirm"] }
+  ]
+}
+```
+
+The built-in shop funnel appears when shop events are present. Shop visits
+with a visitor User-Agent use the same daily session hash as pageviews.
+Global Privacy Control count mode keeps aggregate shop totals without a
+session hash or key event. Archived days use the stored funnel counts for
+the current definition's revision. Changing the steps recomputes retained
+raw data and starts a new history for archived days. Funnel ranges cover
+whole UTC days.
+
+### Google Search Console
+
+Configure each site in **Admin → Google Search Console**. The portal uses
+an encrypted service-account key and imports finalized web search data during
+its nightly maintenance. **Sync now** runs the same bounded daily import.
+`GET /seo/:siteId` serves the SEO report to users with explicit site access.
+Setup, query classification, ranking thresholds and report parameters are
+documented in [Google Search Console](../docs/guides/search-console.md).
+
 ## Database Schema
 
 See `packages/store/migrations/`: `sites`, `site_domains`, `site_secrets`, `events`, `salts`,
-`daily_stats`, `links`, `ecommerce_events`, `daily_ecommerce`, `users`, `user_sites`, `sessions`, `login_failures`. `ts` is Unix milliseconds (INTEGER), `created_at`
+`daily_stats`, `daily_bots`, `site_rules`, `business_daily`, `funnel_daily`, `site_gsc_config`, `gsc_site_daily`, `gsc_query_daily`, `gsc_page_daily`, `links`, `ecommerce_events`, `daily_ecommerce`, `users`, `user_sites`, `sessions`, `login_failures`. `ts` is Unix milliseconds (INTEGER), `created_at`
 an ISO 8601 UTC string, `props` a JSON object stored as TEXT and read with
 `json_extract()`.
 

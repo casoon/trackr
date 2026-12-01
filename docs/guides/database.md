@@ -11,18 +11,22 @@ order: 3
 
 ```sh
 psql "$DATABASE_URL" -f migrations/001_create_trackr_events.sql
+psql "$DATABASE_URL" -f migrations/002_engagement_events.sql
+psql "$DATABASE_URL" -f migrations/003_event_hosts.sql
 ```
 
-Since 0.3.0 it also ships in the npm package as
-`node_modules/@casoon/trackr/migrations/001_create_trackr_events.sql`.
+The SQL files ship in `node_modules/@casoon/trackr/migrations/`. On an existing database,
+apply any missing migrations before updating the adapter. Migration 003 adds the optional
+`host` column for the tracked page's hostname.
 
 ```sql
 CREATE TABLE IF NOT EXISTS trackr_events (
   id          UUID        DEFAULT gen_random_uuid() PRIMARY KEY,
   ts          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  type        TEXT        NOT NULL CHECK (type IN ('pageview', 'event')),
+  type        TEXT        NOT NULL CHECK (type IN ('pageview', 'event', 'engagement')),
   name        TEXT,
   url         TEXT        NOT NULL,
+  host        TEXT,
   referrer_domain TEXT,
   country     TEXT,
   device      TEXT        CHECK (device IN ('desktop', 'mobile', 'tablet')),
@@ -34,8 +38,7 @@ CREATE TABLE IF NOT EXISTS trackr_events (
 );
 ```
 
-The `type` check matters: the handler accepts any string as `type`, but the table only takes
-`pageview` and `event`, so other values fail with `500`.
+The `type` constraint matches the event types accepted by the handler.
 
 ## Indexes
 

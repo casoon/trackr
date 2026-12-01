@@ -10,6 +10,7 @@ export interface RawIngestBody {
   type?: unknown;
   name?: unknown;
   url?: unknown;
+  host?: unknown;
   referrer?: unknown;
   utm?: unknown;
   props?: unknown;
@@ -74,6 +75,13 @@ export function validateEvent(
     errors.push({ field: "url", message: "Required string" });
   } else if (b.url.length > MAX_URL_LENGTH) {
     errors.push({ field: "url", message: `Max ${MAX_URL_LENGTH} characters` });
+  }
+
+  if (
+    b.host !== undefined &&
+    (typeof b.host !== "string" || b.host.length > 254)
+  ) {
+    errors.push({ field: "host", message: "String, max 254 characters" });
   }
 
   if (

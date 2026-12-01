@@ -1,14 +1,22 @@
-import { channelGroup } from "@casoon/trackr/server";
+import type { BotHit } from "@casoon/trackr";
+import { channelGroup, hostAllowed } from "@casoon/trackr/server";
 import { type Kysely, type RawBuilder, sql } from "kysely";
 import {
+  maintainBusinessSqlite,
+  readBusiness,
+  readFunnels,
+  rollupBusiness,
+} from "./business.js";
+import { type CampaignCost, deleteCosts, setCosts } from "./costs.js";
+import {
   DAY_MS,
-  type Dimension,
   dayOf,
   type ImportRow,
   importDaily,
   maintain,
   NOT_ENGAGED,
   type Part,
+  rawDataStart,
   readDaily,
   readRaw,
   rollup,
@@ -16,6 +24,13 @@ import {
   splitSource,
   splitUtm,
 } from "./daily.js";
+import {
+  type DashboardDimensions,
+  dashboardAvailability,
+  maintainDashboardSqlite,
+  readDashboardFacts,
+  rollupDashboardSqlite,
+} from "./dashboard.js";
 import { type Flavor, helpers } from "./dialect.js";
 import {
   maintainEcommerce,
@@ -23,7 +38,17 @@ import {
   rollupEcommerce,
   sessionSource,
 } from "./ecommerce.js";
+import { readQuality } from "./quality.js";
+import {
+  classifyPath,
+  defaultRules,
+  type SiteRules,
+  type StoredRules,
+  siteDetailedSource,
+  versionRules,
+} from "./rules.js";
 import type { Database, EcommerceEventsTable, Role } from "./schema.js";
+import { type GscStore, gscStore } from "./search-console.js";
 
 // Aggregate rows: drivers return counts as number (SQLite) or string (Postgres bigint),
 // so every value goes through Number() before it leaves the store.
@@ -80,6 +105,7 @@ export interface NewEvent {
   type: "pageview" | "event" | "engagement";
   name?: string | null;
   url: string;
+  host?: string | null;
   referrer?: string | null;
   props?: Record<string, unknown>;
   /** Unix milliseconds */
@@ -92,6 +118,8 @@ export type NewEcommerceEvent = {
   event_type: EcommerceEventsTable["event_type"];
   ts: number;
   props?: Record<string, unknown>;
+  session_id?: string | null;
+  count_only?: boolean;
 } & Partial<
   Pick<
     EcommerceEventsTable,
@@ -116,8 +144,10 @@ export interface Range {
 }
 
 /** Everything the API reads from and writes to the database. */
-export interface TrackrStore {
+export interface TrackrStore extends GscStore {
   getSite(siteId: string): Promise<Site | null>;
+  getSiteRules(siteId: string): Promise<StoredRules>;
+  setSiteRules(siteId: string, rules: SiteRules): Promise<void>;
   /** Sites ordered by name; with `ids`, only those. */
   listSites(
     ids?: string[],
@@ -186,6 +216,7 @@ export interface TrackrStore {
    * visit and no identifier of any kind.
    */
   countView(siteId: string, url: string, ts: number): Promise<void>;
+  countBot(hit: BotHit): Promise<void>;
   /**
    * The secret salt of a site for a UTC day (`YYYY-MM-DD`), created on first use.
    * Creating one deletes the salts of all days before it. Fits `HandlerConfig.salt`.
@@ -207,7 +238,24 @@ export interface TrackrStore {
   >;
   stats(siteId: string, range: Range, now?: number): Promise<Stats>;
   behavior(siteId: string, range: Range): Promise<Behavior>;
+  quality(siteId: string, range: Range, now?: number): Promise<Quality>;
+  dashboardAvailability(
+    siteId: string,
+  ): ReturnType<typeof dashboardAvailability>;
+  dashboardFacts(
+    siteId: string,
+    range: Range,
+    filters: DashboardDimensions,
+    now?: number,
+    withFunnels?: boolean,
+  ): ReturnType<typeof readDashboardFacts>;
+  business(siteId: string, range: Range, now?: number): Promise<Business>;
+  funnels(siteId: string, range: Range, now?: number): Promise<Funnels>;
   ecommerce(siteId: string, range: Range, now?: number): Promise<Ecommerce>;
+  /** Enters advertising costs per day and campaign; an entry of the same day, campaign and currency is replaced. */
+  setCosts(siteId: string, rows: CampaignCost[]): Promise<void>;
+  /** Deletes the cost entries of the UTC days `from` to `to` (inclusive); returns how many. */
+  deleteCosts(siteId: string, from: string, to: string): Promise<number>;
   /**
    * Source of the visit (referrer and UTM, tab-separated) of a session ID's latest session
    * up to `ts`; null when the session ID has no pageview.
@@ -245,10 +293,46 @@ export interface TrackrStore {
 
 export type Stats = Awaited<ReturnType<typeof readStats>>;
 export type Behavior = Awaited<ReturnType<typeof readBehavior>>;
+export type Business = Awaited<ReturnType<typeof readBusiness>>;
+export type Funnels = Awaited<ReturnType<typeof readFunnels>>;
+export type Quality = Awaited<ReturnType<typeof readQuality>>;
 export type Ecommerce = Awaited<ReturnType<typeof readEcommerce>>;
 
-export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
+export function createStore(
+  db: Kysely<Database>,
+  flavor: Flavor,
+  d1?: D1Database,
+): TrackrStore {
+  const getSiteRules = async (siteId: string): Promise<StoredRules> => {
+    const row = await db
+      .selectFrom("site_rules")
+      .select("rules")
+      .where("site_id", "=", siteId)
+      .executeTakeFirst();
+    return row ? (JSON.parse(row.rules) as StoredRules) : defaultRules();
+  };
+  const cutoff = async (siteId: string, now: number) => {
+    const site = await db
+      .selectFrom("sites")
+      .select("retention_days")
+      .where("id", "=", siteId)
+      .executeTakeFirst();
+    return rawDataStart(now, site?.retention_days ?? 60);
+  };
   return {
+    ...gscStore(db, flavor, d1),
+    getSiteRules,
+    async setSiteRules(siteId, rules) {
+      const values = {
+        rules: JSON.stringify(await versionRules(rules)),
+        updated_at: new Date().toISOString(),
+      };
+      await db
+        .insertInto("site_rules")
+        .values({ site_id: siteId, ...values })
+        .onConflict((oc) => oc.column("site_id").doUpdateSet(values))
+        .execute();
+    },
     async close() {
       await db.destroy();
     },
@@ -415,7 +499,19 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
         "ecommerce_events",
         "links",
         "daily_stats",
+        "dashboard_daily",
+        "dashboard_days",
+        "daily_bots",
+        "site_rules",
+        "funnel_daily",
+        "business_archive",
+        "business_daily",
+        "site_gsc_config",
+        "gsc_site_daily",
+        "gsc_query_daily",
+        "gsc_page_daily",
         "daily_ecommerce",
+        "campaign_costs",
         "site_domains",
         "site_secrets",
         "salts",
@@ -535,6 +631,8 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
     },
 
     async insertEvent(event) {
+      const rules =
+        event.type === "engagement" ? null : await getSiteRules(event.site_id);
       await db
         .insertInto("events")
         .values({
@@ -542,11 +640,39 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
           type: event.type,
           name: event.name || null,
           url: event.url,
+          ...(rules && classifyPath(rules, event.url)),
+          is_key_event: Number(
+            event.type === "event" &&
+              (rules?.key_events.some(
+                (rule) => rule.eventName === event.name,
+              ) ??
+                false),
+          ),
+          host: event.host ?? null,
           referrer: event.referrer || null,
           props: JSON.stringify(event.props || {}),
           ts: event.ts,
           session_id: event.session_id || null,
         })
+        .execute();
+    },
+
+    async countBot(hit) {
+      await db
+        .insertInto("daily_bots")
+        .values({
+          site_id: hit.siteId,
+          day: hit.day,
+          host: hit.host ?? "",
+          bot_category: hit.category,
+          bot_name: hit.name,
+          hits: 1,
+        })
+        .onConflict((oc) =>
+          oc
+            .columns(["site_id", "day", "host", "bot_category", "bot_name"])
+            .doUpdateSet((eb) => ({ hits: eb("daily_bots.hits", "+", 1) })),
+        )
         .execute();
     },
 
@@ -566,11 +692,18 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
             ? 1
             : 0
           : null;
+      const keyEvent =
+        !e.count_only &&
+        (await getSiteRules(e.site_id)).key_events.some(
+          (rule) => rule.eventName === e.event_type,
+        );
       await db
         .insertInto("ecommerce_events")
         .values({
           site_id: e.site_id,
           event_type: e.event_type,
+          session_id: e.count_only ? null : (e.session_id ?? null),
+          is_key_event: Number(keyEvent),
           product_id: e.product_id || null,
           product_name: e.product_name || null,
           product_category: e.product_category || null,
@@ -677,20 +810,72 @@ export function createStore(db: Kysely<Database>, flavor: Flavor): TrackrStore {
       }));
     },
 
-    stats: (siteId, range, now = Date.now()) =>
-      readStats(db, flavor, siteId, range, now),
+    stats: async (siteId, range, now = Date.now()) =>
+      readStats(
+        db,
+        flavor,
+        siteId,
+        range,
+        now,
+        (await getSiteRules(siteId)).source_overrides,
+      ),
     behavior: (siteId, range) => readBehavior(db, flavor, siteId, range),
+    dashboardAvailability: (siteId) => dashboardAvailability(db, siteId),
+    dashboardFacts: async (
+      siteId,
+      range,
+      filters,
+      now = Date.now(),
+      withFunnels = false,
+    ) =>
+      readDashboardFacts(
+        db,
+        flavor,
+        siteId,
+        range,
+        await cutoff(siteId, now),
+        filters,
+        withFunnels,
+      ),
+    quality: async (siteId, range, now = Date.now()) =>
+      readQuality(db, flavor, siteId, range, await cutoff(siteId, now)),
+    business: async (siteId, range, now = Date.now()) => {
+      const [rawStart, rules] = await Promise.all([
+        cutoff(siteId, now),
+        getSiteRules(siteId),
+      ]);
+      return readBusiness(db, siteId, range, rawStart, rules);
+    },
+    funnels: async (siteId, range, now = Date.now()) => {
+      const [rawStart, rules] = await Promise.all([
+        cutoff(siteId, now),
+        getSiteRules(siteId),
+      ]);
+      return readFunnels(db, siteId, range, rawStart, rules);
+    },
     ecommerce: (siteId, range, now = Date.now()) =>
       readEcommerce(db, flavor, siteId, range, now),
+    setCosts: (siteId, rows) => setCosts(db, siteId, rows),
+    deleteCosts: (siteId, from, to) => deleteCosts(db, siteId, from, to),
     sessionSource: (siteId, sessionId, ts) =>
       sessionSource(db, siteId, sessionId, ts),
     rollup: async (siteId, day) => {
       await rollup(db, flavor, siteId, day);
       await rollupEcommerce(db, flavor, siteId, day);
+      await rollupBusiness(db, siteId, day);
+      if (flavor === "sqlite") await rollupDashboardSqlite(db, siteId, day, d1);
+      else
+        await sql`SELECT trackr_dashboard_rollup(${siteId}, ${day})`.execute(
+          db,
+        );
     },
     importDaily: (siteId, source, fromDay, toDay, rows) =>
       importDaily(db, flavor, siteId, source, fromDay, toDay, rows),
     maintain: async (now = Date.now()) => {
+      if (flavor === "sqlite") {
+        await maintainDashboardSqlite(db, now, d1);
+        await maintainBusinessSqlite(db, now);
+      }
       const deleted = await maintain(db, flavor, now);
       await maintainEcommerce(db, flavor, now);
       return deleted;
@@ -711,6 +896,7 @@ async function readStats(
   siteId: string,
   range: Range,
   now: number,
+  overrides?: SiteRules["source_overrides"],
 ) {
   // Days older than the site's retention come from daily_stats, the rest from raw events.
   // Imported GA4 days come from daily_stats over the whole range: the import skips days
@@ -728,8 +914,7 @@ async function readStats(
   const ownHosts = [site?.domain, ...domains.map((d) => d.domain)].filter(
     (d): d is string => Boolean(d),
   );
-  const today0 = now - (now % DAY_MS);
-  const cutoff = today0 - Number(site?.retention_days ?? 60) * DAY_MS;
+  const cutoff = rawDataStart(now, site?.retention_days ?? 60);
 
   const parts: Part[] = [];
   const imported = await readDaily(
@@ -783,7 +968,7 @@ async function readStats(
   const sessions = total("sessions");
   const durationCount = total("durationCount");
 
-  // Values per dimension, summed over the parts; sources become channel groups
+  // Values per dimension, summed over the parts; both classifications use the session source.
   type Sums = Omit<Part["values"][number], "dimension" | "value">;
   const merged = new Map<string, Sums>();
   const add = (key: string, v: Sums) => {
@@ -801,15 +986,28 @@ async function readStats(
   };
   for (const part of parts) {
     for (const { dimension, value, ...v } of part.values) {
-      add(
-        dimension === "source"
-          ? `channel\n${channelGroup(splitSource(value), ownHosts)}`
-          : `${dimension}\n${value}`,
-        v,
-      );
+      if (dimension === "referrer" && value !== "direct") {
+        const host = URL.canParse(value) ? new URL(value).hostname : value;
+        if (hostAllowed(host.replace(/\.$/, ""), ownHosts)) continue;
+      }
+      if (dimension === "source") {
+        const source = splitSource(value);
+        add(`channel\n${channelGroup(source, ownHosts)}`, v);
+        add(
+          `source_detailed\n${siteDetailedSource(source, ownHosts, overrides)}`,
+          v,
+        );
+        continue;
+      }
+      add(`${dimension}\n${value}`, v);
     }
   }
-  const top = (dimension: Dimension | "channel" | "event", limit?: number) =>
+  const top = (
+    dimension:
+      | Exclude<Part["values"][number]["dimension"], "source">
+      | "source_detailed",
+    limit?: number,
+  ) =>
     [...merged.entries()]
       .filter(([key]) => key.startsWith(`${dimension}\n`))
       .map(([key, m]) => ({ value: key.slice(dimension.length + 1), ...m }))
@@ -848,6 +1046,23 @@ async function readStats(
       pageviews: r.pageviews,
       avg_duration: avg(r.durationSum, r.durationCount),
     })),
+    hosts: top("host").map((r) => ({
+      host: r.value,
+      visitors: r.visitors,
+      pageviews: r.pageviews,
+    })),
+    landing_pages: top("landing_page", 10).map((r) => {
+      const separator = r.value.indexOf("\t");
+      return {
+        host: r.value.slice(0, separator) || null,
+        url: r.value.slice(separator + 1),
+        sessions: r.sessions,
+      };
+    }),
+    host_transitions: top("host_transition").map((r) => {
+      const [from_host, to_host] = r.value.split("\t");
+      return { from_host, to_host, transitions: r.events };
+    }),
     countries: top("country", 10).map((r) => ({
       country: r.value,
       visitors: r.visitors,
@@ -870,6 +1085,11 @@ async function readStats(
       sessions: r.sessions,
       engaged_sessions: r.sessions - r.bounces,
       visitors: r.visitors,
+    })),
+    detailed_sources: top("source_detailed").map((r) => ({
+      source: r.value,
+      sessions: r.sessions,
+      engaged_sessions: r.sessions - r.bounces,
     })),
     events: top("event", 20).map((r) => ({
       name: r.value,

@@ -5,12 +5,17 @@ import { type AppEnv, openStore } from "./db";
 import admin from "./routes/admin";
 import auth from "./routes/auth";
 import behavior from "./routes/behavior";
+import { funnels, intent } from "./routes/business";
 import collect from "./routes/collect";
+import { charts, dashboard, insights } from "./routes/dashboard";
 import ecommerce from "./routes/ecommerce";
 import links, { handleLinkRedirect } from "./routes/links";
 import pixel from "./routes/pixel";
+import quality from "./routes/quality";
+import { seo } from "./routes/search-console";
 import sites from "./routes/sites";
 import stats from "./routes/stats";
+import { syncSearchConsole } from "./search-console";
 
 const app = new Hono<AppEnv>();
 
@@ -57,8 +62,16 @@ for (const path of [
   "/admin/*",
   "/auth/*",
   "/sites",
+  "/sites/*",
+  "/dashboard/*",
+  "/charts/*",
+  "/insights/*",
   "/stats/*",
   "/behavior/*",
+  "/intent/*",
+  "/funnels/*",
+  "/quality/*",
+  "/seo/*",
   "/links/*",
 ]) {
   app.use(path, loadUser);
@@ -83,24 +96,42 @@ app.route("/admin", admin);
 // Analytics of the public demo site or of a site of the signed-in user
 app.route("/ecommerce", ecommerce);
 app.route("/stats", stats);
+app.route("/dashboard", dashboard);
+app.route("/charts", charts);
+app.route("/insights", insights);
 app.route("/behavior", behavior);
+app.route("/intent", intent);
+app.route("/funnels", funnels);
+app.route("/quality", quality);
+app.route("/seo", seo);
 app.route("/links", links);
 
 /**
  * Nightly cron (wrangler.toml `[triggers]`): daily totals for yesterday, then daily totals
  * and deletion of raw events older than each site's retention.
  */
+export async function runMaintenance(
+  env: AppEnv["Bindings"],
+  now: number,
+): Promise<void> {
+  const store = env.STORE ?? openStore(env);
+  try {
+    try {
+      const deleted = await store.maintain(now);
+      console.log(`trackr maintain: ${deleted} raw events deleted`);
+    } finally {
+      await syncSearchConsole(store, env.GSC_ENCRYPTION_KEY, now);
+    }
+  } finally {
+    if (!env.STORE) await store.close();
+  }
+}
+
 async function scheduled(
   controller: ScheduledController,
   env: AppEnv["Bindings"],
 ): Promise<void> {
-  const store = openStore(env);
-  try {
-    const deleted = await store.maintain(controller.scheduledTime);
-    console.log(`trackr maintain: ${deleted} raw events deleted`);
-  } finally {
-    await store.close();
-  }
+  await runMaintenance(env, controller.scheduledTime);
 }
 
 export default { fetch: app.fetch, scheduled };

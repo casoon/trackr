@@ -71,9 +71,11 @@ The repository contains `migrations/001_create_trackr_events.sql`. It creates th
 
 ```sh
 psql "$DATABASE_URL" -f migrations/001_create_trackr_events.sql
+psql "$DATABASE_URL" -f migrations/002_engagement_events.sql
+psql "$DATABASE_URL" -f migrations/003_event_hosts.sql
 ```
 
-Since 0.3.0 the file is part of the npm package
+The SQL files ship in the npm package
 (`node_modules/@casoon/trackr/migrations/`). Details in
 [Postgres](../../guides/database/).
 

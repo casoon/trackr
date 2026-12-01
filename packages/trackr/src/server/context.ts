@@ -90,6 +90,36 @@ export function requestHost(request: Request): string | null {
   return null;
 }
 
+/** A DNS hostname for reporting, optionally restricted to the site's domains. */
+export function eventHost(
+  value: string | null | undefined,
+  site?: SiteInfo,
+): string | undefined {
+  const host = value?.toLowerCase().replace(/\.$/, "");
+  if (
+    !host ||
+    host.length > 253 ||
+    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(
+      host,
+    ) ||
+    /^\d+$/.test(host.slice(host.lastIndexOf(".") + 1)) ||
+    (site && !hostAllowed(host, site.domains))
+  ) {
+    return undefined;
+  }
+  return host;
+}
+
+export function pageUrlHost(url: string): string | undefined {
+  try {
+    const page = new URL(url);
+    if (page.protocol === "https:" || page.protocol === "http:") {
+      return page.hostname;
+    }
+  } catch {}
+  return undefined;
+}
+
 /**
  * Looks the site up and checks where the request came from. `checkOrigin` is off for
  * the pixel, which is loaded from mails and feeds without a meaningful origin.

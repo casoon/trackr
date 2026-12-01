@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { mayRead } from "../auth";
 import type { AppEnv } from "../db";
+import { compareStats, comparisonRange } from "./comparison";
 
 const stats = new Hono<AppEnv>();
 
@@ -21,9 +22,21 @@ stats.get("/:siteId", async (c) => {
       return c.json({ error: "Invalid siteId" }, 403);
     }
 
-    const statsData = await store.stats(siteId, { from, to });
+    const range = { from, to };
+    const previousRange = comparisonRange(range, c.req.query("compare"));
+    const now = Date.now();
+    const current = await store.stats(siteId, range, now);
+    let response: typeof current & { comparison?: object } = current;
+    if (previousRange) {
+      const previous = await store.stats(siteId, previousRange, now);
+      const { live: _live, ...overview } = previous.overview;
+      response = {
+        ...compareStats(current, previous, from - previousRange.from),
+        comparison: { ...previousRange, ...previous, overview },
+      };
+    }
 
-    return c.json(statsData, {
+    return c.json(response, {
       headers: {
         "Cache-Control": "private, max-age=60",
       },

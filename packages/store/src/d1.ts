@@ -8,5 +8,6 @@ export function d1Store(database: D1Database): TrackrStore {
   return createStore(
     new Kysely<Database>({ dialect: new D1Dialect({ database }) }),
     "sqlite",
+    database,
   );
 }

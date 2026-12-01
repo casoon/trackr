@@ -24,11 +24,11 @@ your setup: the hosting, who runs the portal, and which ways of sending events y
 |---|---|---|
 | IP address | Only in memory, to form the session ID (with the last IPv4 octet set to 0) | Not stored |
 | User-Agent | Only in memory; stored as device class, browser and OS name | Classes as below |
-| Session ID: first 16 hex characters of SHA-256 over a secret daily salt, the site, IP and User-Agent | With every event | With the raw events |
+| Session ID: first 16 hex characters of SHA-256 over a secret daily salt, the site, IP and User-Agent | With visits and shop events when available | With the raw events |
 | Salt per site and day | Database | Deleted with the first event of the next day; after that, nobody can tell which IP an ID belongs to |
 | Page (path and query, known personal parameters removed), referrer host, UTM parameters, country (from the hosting's IP lookup header), device class, browser, OS, visible seconds per page, custom events and their properties | Raw events | The site's retention, 60 days by default |
 | Orders: products, prices, quantities, order ID, revenue, code, discount, source of the visit | Raw e-commerce events | The site's retention |
-| Daily totals per page, source, country, device, event, campaign, product and code | Database | Until the site is deleted |
+| Daily totals per page, source, country, device, event, campaign, product, code and funnel step | Database | Until the site is deleted |
 | Visitors who send Global Privacy Control: a count per page and day, no session ID and none of the data above | Daily totals | Until the site is deleted |
 
 Nothing is stored on the visitor's device: trackr sets no cookies and uses neither

@@ -74,3 +74,24 @@ track("signup_click", { plan: "pro" });
   storage ([Quickstart](../../getting-started/quickstart/)).
 - A static site without an adapter can run the same `createForwarder()` in a Pages Function
   or a Worker route on its zone ([Forwarding](../forwarding/)).
+
+
+## Optional interaction tracking
+
+Enable only the observers the site uses:
+
+```js
+trackr({
+  siteId: "your-site-id",
+  endpoint: "https://analytics.example.com/api/collect",
+  autoTrack: { mailto: true, tel: true, outbound: true, download: true, form: true },
+})
+```
+
+The events are `mailto_click`, `tel_click`, `outbound_click`, `file_download`
+and `form_submit`. Set `ownHosts` in `autoTrack` to exclude other site domains
+from outbound tracking. Outbound links record the target hostname, downloads
+record the file extension when recognized, and forms can include a static
+`data-trackr-form` label. Email addresses, phone numbers and form values are
+outside these event properties. For other bundlers, use
+`observeInteractions(track, options)` from `@casoon/trackr/client/interactions`.

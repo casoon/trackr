@@ -1,5 +1,6 @@
 import { channelGroup } from "@casoon/trackr/server";
 import { type Kysely, type RawBuilder, sql } from "kysely";
+import { attachCosts, readCosts } from "./costs.js";
 import {
   DAY_MS,
   dayOf,
@@ -444,15 +445,19 @@ export async function readEcommerce(
       channel: key,
       ...e,
     })),
-    campaigns: grouped(campaignOf).map(({ key, ...e }) => {
-      const [source, medium, campaign] = key.split(TAB);
-      return {
-        source,
-        medium: medium || null,
-        campaign: campaign || null,
-        ...e,
-      };
-    }),
+    ...attachCosts(
+      grouped(campaignOf).map(({ key, ...e }) => {
+        const [source, medium, campaign] = key.split(TAB);
+        return {
+          source,
+          medium: medium || null,
+          campaign: campaign || null,
+          ...e,
+        };
+      }),
+      await readCosts(db, siteId, range),
+      currency,
+    ),
     coupons: [...sums("coupon")]
       .map(([code, s]) => ({
         code,

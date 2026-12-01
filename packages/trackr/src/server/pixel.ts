@@ -1,9 +1,11 @@
 import type { HandlerConfig, TrackrEvent } from "../types.js";
-import { isBot } from "./bot.js";
+import { handleBot } from "./bot.js";
 import {
   clientFromRequest,
   enrich,
+  eventHost,
   handleGpc,
+  pageUrlHost,
   resolveSite,
 } from "./context.js";
 import { applyPrivacy, resolvePrivacyConfig } from "./privacy.js";
@@ -58,10 +60,6 @@ export function createPixelHandler(
   config: HandlerConfig,
 ): (request: Request) => Promise<Response> {
   return async (request: Request): Promise<Response> => {
-    if (config.botFilter && isBot(request)) {
-      return gifResponse();
-    }
-
     try {
       const reqUrl = new URL(request.url);
       const trackedUrl = reqUrl.searchParams.get("url");
@@ -80,11 +78,17 @@ export function createPixelHandler(
         return gifResponse();
       }
 
+      const host = eventHost(pageUrlHost(trackedUrl), site);
+      const client = clientFromRequest(request, config);
+      if (await handleBot(config, client, site?.id ?? "", host, request)) {
+        return gifResponse();
+      }
       const privacy = resolvePrivacyConfig(config.privacy);
       let event: TrackrEvent = applyPrivacy(
         {
           type: "pageview",
           url: trackedUrl,
+          ...(host && { host }),
           referrer: reqUrl.searchParams.get("ref")?.slice(0, 2048) ?? undefined,
           props: { pixel: true },
           ts: Date.now(),
@@ -92,7 +96,6 @@ export function createPixelHandler(
         },
         privacy,
       );
-      const client = clientFromRequest(request, config);
       if (await handleGpc(config, client, event)) return gifResponse();
       event = await enrich(event, client, config, Boolean(privacy.anonymizeIp));
 
