@@ -112,7 +112,7 @@ describe("Analytics reads on D1", () => {
       },
     );
 
-    const res = await get(`/stats/${DEMO_SITE_ID}${range}`);
+    const res = await getAt(T0 + 2 * DAY, `/stats/${DEMO_SITE_ID}${range}`);
     expect(res.status).toBe(200);
     const body = await res.json();
 
@@ -156,7 +156,10 @@ describe("Analytics reads on D1", () => {
       },
     ]);
     const partial = await (
-      await get(`/stats/${DEMO_SITE_ID}?from=${T0 + 1000}&to=${T0 + 1500}`)
+      await getAt(
+        T0 + 2 * DAY,
+        `/stats/${DEMO_SITE_ID}?from=${T0 + 1000}&to=${T0 + 1500}`,
+      )
     ).json();
     expect(partial.landing_pages).toEqual([]);
     expect(partial.host_transitions).toEqual(body.host_transitions);

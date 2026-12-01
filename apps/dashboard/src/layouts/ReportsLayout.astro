@@ -4,7 +4,9 @@ import { VIEWS } from "@trackr/shared/dashboard";
 import "@casoon/chartlet/chartlet.css";
 import "../styles/reports.css";
 
-interface Props { view: ViewId }
+interface Props {
+  view: ViewId;
+}
 const { view } = Astro.props;
 const page = VIEWS.find(({ id }) => id === view);
 ---
