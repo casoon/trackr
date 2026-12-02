@@ -68,6 +68,8 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ### Changed
 
+- **Docs:** the project site uses the current shared theme (0.19.0) and ends with a link to the
+  quickstart.
 - **Dashboard:** The pages are a static build: the worker serves them from its assets and the API under `/api`; the Astro Cloudflare adapter is gone. `pnpm dev` takes the API from `pnpm dev:worker` (port 8787).
 - **Dashboard:** An admin of an installation without sites starts in the admin area instead of the sign-in page.
 - **Server:** The client IP is read from `CF-Connecting-IP` first, then `X-Real-IP`, then `X-Forwarded-For`; `clientIp` replaces the lookup.
@@ -82,6 +84,16 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 - **API:** `/behavior` groups entry and exit pages, page flow and bounce rate per page by session instead of by timestamp, and lists custom events, which it missed before.
 - **Pixel:** `@casoon/trackr/server` no longer creates a `Response` when it is imported, which stopped Cloudflare Workers from starting.
+
+## [0.3.1] - 2026-10-27
+
+### Fixed
+
+- **npm:** `package.json` names the repository, homepage and issue tracker, which the npm page shows and which npm provenance requires.
+
+### Changed
+
+- **Releases:** the package is published from a release workflow with npm Trusted Publishing (provenance, no stored token), after approval in the `npm` environment.
 
 ## [0.3.0] - 2026-10-14
 

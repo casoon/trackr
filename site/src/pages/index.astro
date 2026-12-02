@@ -3,6 +3,7 @@ import {
   Badge,
   Badges,
   Button,
+  CallToAction,
   CodeBlock,
   Facts,
   Features,
@@ -69,6 +70,7 @@ init({ endpoint: "/api/track" });`;
       <Button href={url('docs/')} variant="secondary">How it works in detail</Button>
       <Button href={url('docs/guides/privacy/')} variant="secondary">Privacy</Button>
       <Button href={url('docs/guides/portal/')} variant="secondary">Run the portal</Button>
+      <Button href="https://trackr-demo.casoon.dev" variant="secondary">Live demo</Button>
       <Button href="https://trackr.casoon.de" variant="quiet">Product website →</Button>
     </div>
   </section>
@@ -104,6 +106,12 @@ init({ endpoint: "/api/track" });`;
   >
     <CodeBlock code={client} lang="ts" label="Client" />
   </Quickstart>
+
+  <CallToAction
+    title="The first stored pageview in three steps."
+    href={url('docs/getting-started/quickstart/')}
+    label="Read the quickstart"
+  />
 </Base>
 
 <style>

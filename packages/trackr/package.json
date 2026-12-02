@@ -1,9 +1,18 @@
 {
   "name": "@casoon/trackr",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Privacy-first, GDPR-native analytics for static sites.",
   "author": "Joern Seidel <joern@casoon.de>",
   "license": "LGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/casoon/trackr.git",
+    "directory": "packages/trackr"
+  },
+  "homepage": "https://casoon.github.io/trackr/",
+  "bugs": {
+    "url": "https://github.com/casoon/trackr/issues"
+  },
   "type": "module",
   "exports": {
     ".": {
