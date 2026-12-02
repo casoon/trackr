@@ -234,7 +234,8 @@ describe("Adaptive dashboard", () => {
     expect(await spec.json()).toMatchObject({ type: "sankey" });
     const html = await get(`/charts/${DEMO_SITE_ID}/traffic?${range}`);
     expect(await html.text()).toContain('data-spec="time"');
-  });
+    // Walks every report on the local D1: usually 4–8 s, up to 15 s under load.
+  }, 60_000);
 
   it("retains the same intersected dimensions after raw events have expired", async () => {
     const store = await seed();
