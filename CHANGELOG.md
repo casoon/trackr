@@ -5,6 +5,11 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ## [Unreleased]
 
+### Changed
+
+- **Pages:** the project site uses the current shared theme (0.22.0).
+
+
 ## [0.4.0] - 2026-12-02
 
 ### Breaking
