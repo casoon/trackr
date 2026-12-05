@@ -1,6 +1,5 @@
 name = "trackr-phase5-pilot"
 main = "./src/worker.ts"
-account_id = "817ec8f792eea2e272a0a6cf03ccb57d"
 compatibility_date = "2025-11-28"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
