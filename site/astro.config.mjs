@@ -9,6 +9,7 @@ export default defineConfig({
   integrations: [
     casoonPages({
       name: 'trackr',
+      casoon: { path: '/webentwicklung/', label: 'Webentwicklung' },
       description:
         'Privacy-first analytics for static sites: a small browser script, a server handler that anonymizes before it stores, and storage adapters for Postgres, webhooks, GA4 and more.',
       tagline: 'Privacy-first analytics for static sites',
