@@ -10,6 +10,8 @@ services:
       # The address users open, e.g. https://trackr.example.com behind a TLS proxy
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
       GSC_ENCRYPTION_KEY: ${GSC_ENCRYPTION_KEY:-}
+      # Visitors with Global Privacy Control: count, drop or off
+      TRACKR_GPC: ${TRACKR_GPC:-count}
     depends_on:
       db:
         condition: service_healthy

@@ -28,7 +28,9 @@ Query parameters are removed from `url` when their name matches one of these pat
 `ssn`/`social`/`tax_id`/`national_id`, `credit_card`/`card_number`/`cvv`/`cc`/`ccn`,
 `ip_address`, `dob`/`date_of_birth`/`birthday`. Underscores may also be hyphens or left out.
 
-Email addresses inside the URL **path** are replaced by `[redacted]`.
+Email addresses anywhere else in `url` (path and remaining parameters, also with `%40`), in
+the referrer and in UTM values are replaced by `[redacted]`. Parameters of a full referrer URL
+are removed by the same names.
 
 Event properties are sanitized the same way: a property whose name matches a pattern gets
 the value `[redacted]`; email addresses inside string values are replaced by `[redacted]`.

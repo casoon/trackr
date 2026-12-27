@@ -1,4 +1,3 @@
-import { rawDataStart } from "@casoon/trackr-store";
 import { Hono } from "hono";
 import { mayRead } from "../auth";
 import type { AppEnv } from "../db";
@@ -28,7 +27,7 @@ behavior.get("/:siteId", async (c) => {
     const current = await store.behavior(siteId, range);
     let response: typeof current & { comparison?: object } = current;
     if (previousRange) {
-      const cutoff = rawDataStart(Date.now(), site.retention_days);
+      const cutoff = await store.rawStart(siteId);
       if (range.from < cutoff || previousRange.from < cutoff) {
         response = {
           ...current,

@@ -136,4 +136,4 @@ async function scheduled(
 
 export default { fetch: app.fetch, scheduled };
 export type AppType = typeof app;
-export type { Bindings } from "./db";
+export { type Bindings, bindingsFromEnv } from "./db";

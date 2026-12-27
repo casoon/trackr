@@ -26,8 +26,9 @@ interface TrackrConfig {
     { name: 'debug', type: 'boolean', desc: 'Log every sent event to the console.' },
   ]}
 >
-  Sends a pageview and, from 0.2, a pageview after every `pushState`, `replaceState`,
-  `popstate` and `hashchange`. Call it once per page load.
+  Sends a pageview and, from 0.2, a pageview when `pushState`, `replaceState`, `popstate`
+  or `hashchange` lead to another path, query or hash route (`#/about`). Call it once per
+  page load.
 </ApiEntry>
 
 <ApiEntry

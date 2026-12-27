@@ -16,7 +16,7 @@ import {
   maintain,
   NOT_ENGAGED,
   type Part,
-  rawDataStart,
+  rawStart,
   readDaily,
   readRaw,
   rollup,
@@ -238,6 +238,8 @@ export interface TrackrStore extends GscStore {
   >;
   stats(siteId: string, range: Range, now?: number): Promise<Stats>;
   behavior(siteId: string, range: Range): Promise<Behavior>;
+  /** Start of the site's raw events (Unix ms); earlier days have daily totals only. */
+  rawStart(siteId: string, now?: number): Promise<number>;
   quality(siteId: string, range: Range, now?: number): Promise<Quality>;
   dashboardAvailability(
     siteId: string,
@@ -311,14 +313,7 @@ export function createStore(
       .executeTakeFirst();
     return row ? (JSON.parse(row.rules) as StoredRules) : defaultRules();
   };
-  const cutoff = async (siteId: string, now: number) => {
-    const site = await db
-      .selectFrom("sites")
-      .select("retention_days")
-      .where("id", "=", siteId)
-      .executeTakeFirst();
-    return rawDataStart(now, site?.retention_days ?? 60);
-  };
+  const cutoff = (siteId: string, now: number) => rawStart(db, siteId, now);
   return {
     ...gscStore(db, flavor, d1),
     getSiteRules,
@@ -837,6 +832,7 @@ export function createStore(
         filters,
         withFunnels,
       ),
+    rawStart: (siteId, now = Date.now()) => rawStart(db, siteId, now),
     quality: async (siteId, range, now = Date.now()) =>
       readQuality(db, flavor, siteId, range, await cutoff(siteId, now)),
     business: async (siteId, range, now = Date.now()) => {
@@ -898,12 +894,12 @@ async function readStats(
   now: number,
   overrides?: SiteRules["source_overrides"],
 ) {
-  // Days older than the site's retention come from daily_stats, the rest from raw events.
+  // Days without raw events (see rawStart) come from daily_stats, the rest from raw events.
   // Imported GA4 days come from daily_stats over the whole range: the import skips days
   // with trackr data, so they never overlap.
   const site = await db
     .selectFrom("sites")
-    .select(["domain", "retention_days"])
+    .select("domain")
     .where("id", "=", siteId)
     .executeTakeFirst();
   const domains = await db
@@ -914,7 +910,7 @@ async function readStats(
   const ownHosts = [site?.domain, ...domains.map((d) => d.domain)].filter(
     (d): d is string => Boolean(d),
   );
-  const cutoff = rawDataStart(now, site?.retention_days ?? 60);
+  const cutoff = await rawStart(db, siteId, now);
 
   const parts: Part[] = [];
   const imported = await readDaily(

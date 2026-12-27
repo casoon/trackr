@@ -37,6 +37,11 @@ event per order, or one per line item with the same `order_id`; revenue is the s
 events' `revenue`. `coupon` is a campaign or promotion code (at most 64 characters). Do not
 send personal one-time codes: codes are kept in the daily totals without a time limit.
 
+As with `/collect`, `ts` must be within the last 24 hours. Amounts are numbers from 0 (or
+strings like `"59.90"`), `quantity` is a whole number, `currency` a three-letter code in any
+case (default `EUR`), and `props` holds strings, numbers or booleans. Anything else is refused
+with `400` and a JSON body listing the fields.
+
 ## Which campaign an order belongs to
 
 An order counts for the source of the visit it came from: the referrer and UTM parameters of

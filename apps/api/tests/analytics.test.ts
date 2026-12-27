@@ -412,7 +412,7 @@ describe("Analytics reads on D1", () => {
 
   it("POST /ecommerce/track stores events and GET /ecommerce aggregates them", async () => {
     const track = (e: Record<string, unknown>) =>
-      post("/ecommerce/track", { siteId: DEMO_SITE_ID, ...e });
+      at(T0, () => post("/ecommerce/track", { siteId: DEMO_SITE_ID, ...e }));
     for (const e of [
       {
         event_type: "product_view",
@@ -559,7 +559,7 @@ describe("Analytics reads on D1", () => {
       )
       .bind(other.id, await hashSecret(secret), new Date().toISOString())
       .run();
-    const event = { siteId: other.id, event_type: "purchase", ts: T0 };
+    const event = { siteId: other.id, event_type: "purchase", ts: Date.now() };
 
     // The demo site's origin (set by post()) is not a domain of this site
     expect((await post("/ecommerce/track", event)).status).toBe(403);
@@ -594,6 +594,83 @@ describe("Analytics reads on D1", () => {
       .bind(other.id)
       .first<{ n: number }>();
     expect(row?.n).toBe(2);
+  });
+
+  it("POST /ecommerce/track refuses values that would falsify the totals", async () => {
+    const send = (extra: Record<string, unknown>) =>
+      at(T0, () =>
+        post("/ecommerce/track", {
+          siteId: DEMO_SITE_ID,
+          event_type: "purchase",
+          revenue: 10,
+          ts: T0,
+          ...extra,
+        }),
+      );
+    for (const [field, value] of [
+      ["revenue", "abc"],
+      ["revenue", -500],
+      ["revenue", 1e12],
+      ["revenue", [5]],
+      ["product_price", -1],
+      ["cart_value", true],
+      ["discount", 1e12],
+      ["quantity", 1.5],
+      ["quantity", -1],
+      ["currency", "EURO"],
+      ["currency", 978],
+      ["order_id", "x".repeat(256)],
+      ["product_id", {}],
+      ["props", { nested: { email: "jane@example.com" } }],
+      ["ts", T0 + 400 * DAY],
+      ["ts", T0 - 2 * DAY],
+    ] as const) {
+      const res = await send({ [field]: value });
+      expect(res.status, `${field}: ${value}`).toBe(400);
+      const { details } = await res.json();
+      expect(details[0].field).toMatch(new RegExp(`^${field}`));
+    }
+    const rows = await getTestDb()
+      .prepare("SELECT COUNT(*) AS n FROM ecommerce_events")
+      .first<{ n: number }>();
+    expect(rows?.n).toBe(0);
+  });
+
+  it("POST /ecommerce/track takes amounts as strings and cleans the rest", async () => {
+    const res = await at(T0, () =>
+      post("/ecommerce/track", {
+        siteId: DEMO_SITE_ID,
+        event_type: "purchase",
+        order_id: 1042,
+        revenue: "59.90",
+        currency: "eur",
+        quantity: "2",
+        discount: -5,
+        product_id: null,
+        product_name: "",
+        utm: { source: "news", campaign: "jane@example.com" },
+        props: { email: "jane@example.com", note: "for jane@example.com" },
+        unknown: "ignored",
+        ts: T0,
+      }),
+    );
+    expect(res.status).toBe(200);
+    const row = await getTestDb()
+      .prepare(
+        "SELECT order_id, revenue, currency, quantity, discount, product_id, product_name, source, props FROM ecommerce_events",
+      )
+      .first();
+    expect(row).toEqual({
+      order_id: "1042",
+      revenue: 59.9,
+      currency: "EUR",
+      quantity: 2,
+      discount: null,
+      product_id: null,
+      product_name: null,
+      source: "\tnews\t\t[redacted]",
+      props: JSON.stringify({ email: "[redacted]", note: "for [redacted]" }),
+    });
   });
 
   it("attributes orders to the visit or the shop's UTM and compares periods", async () => {

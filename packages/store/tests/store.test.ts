@@ -715,6 +715,94 @@ describe.runIf(PG_URL)("dialects", () => {
   });
 });
 
+describe.each(setups)("changed retention on %s", (_flavor, create) => {
+  const later = DAY2 + 40 * 86_400_000;
+  const range = { from: RANGE.from, to: later };
+  let setup: Setup;
+
+  beforeAll(async () => {
+    setup = await create();
+    await seed(setup.store, setup.db);
+  });
+
+  afterAll(async () => {
+    await setup?.db.destroy();
+  });
+
+  const reports = async (store: TrackrStore) => ({
+    stats: await store.stats(SITE, range, later),
+    ecommerce: await store.ecommerce(SITE, range, later),
+    business: await store.business(SITE, range, later),
+    funnels: await store.funnels(SITE, range, later),
+    quality: await store.quality(SITE, range, later),
+    dashboard: (await store.dashboardFacts(SITE, range, {}, later, true)).rows,
+  });
+
+  it("keeps reading the daily totals of days deleted under a shorter one", async () => {
+    const { store } = setup;
+    const firstDay = Math.floor(DAY1 / 86_400_000) * 86_400_000;
+    await store.updateSite(SITE, { retention_days: 30 });
+    expect(await store.maintain(later)).toBeGreaterThan(0);
+    await store.insertEvent({
+      site_id: SITE,
+      type: "pageview",
+      url: "/new",
+      ts: later - 1000,
+      session_id: "new",
+      host: "example.com",
+    });
+    const before = await reports(store);
+    expect(before.stats.overview.pageviews).toBeGreaterThan(1);
+    expect(before.ecommerce.overview.orders).toBeGreaterThan(0);
+    expect(before.dashboard.length).toBeGreaterThan(0);
+
+    await store.updateSite(SITE, { retention_days: 90 });
+    // The seed's last day is the last one without raw events
+    expect(await store.rawStart(SITE, later)).toBe(firstDay + 2 * 86_400_000);
+    expect(await reports(store)).toEqual(before);
+
+    // The next nightly run keeps the totals as well
+    expect(await store.maintain(later)).toBe(0);
+    expect(await reports(store)).toEqual(before);
+  });
+
+  it("starts at the retention when nothing was deleted later", async () => {
+    const today = Math.floor(later / 86_400_000) * 86_400_000;
+    expect(await setup.store.rawStart(OTHER, later)).toBe(
+      today - 60 * 86_400_000,
+    );
+  });
+});
+
+describe.each(setups)("currency case on %s", (_flavor, create) => {
+  it("adds orders stored as eur to EUR", async () => {
+    const { store, db } = await create();
+    try {
+      await store.createSite({ id: SITE, name: "Site", domain: "example.com" });
+      for (const currency of ["eur", "EUR"]) {
+        await store.insertEcommerceEvent({
+          site_id: SITE,
+          event_type: "purchase",
+          order_id: currency,
+          revenue: 10,
+          currency,
+          ts: DAY1,
+        });
+      }
+      const live = await store.ecommerce(SITE, RANGE, NOW);
+      expect(live.currency).toBe("EUR");
+      expect(live.overview).toMatchObject({ orders: 2, total_revenue: 20 });
+
+      const later = DAY1 + 61 * 86_400_000;
+      await store.maintain(later);
+      const archived = await store.ecommerce(SITE, RANGE, later);
+      expect(archived.overview).toMatchObject({ orders: 2, total_revenue: 20 });
+    } finally {
+      await db.destroy();
+    }
+  });
+});
+
 describe.each(setups)("site rules and funnels on %s", (_flavor, create) => {
   it("collects classified events and archives ordered, versioned funnels", async () => {
     const { store, db } = await create();

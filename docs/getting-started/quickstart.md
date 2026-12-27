@@ -21,9 +21,11 @@ Add the client once to the layout every page uses:
 </script>
 ```
 
-`init()` sends a pageview right away and again on every `pushState`, `replaceState`,
-`popstate` and `hashchange`. When a page is hidden or left, it sends an `engagement` event
-with the seconds the page was visible. Pass `debug: true` to log each event to the console.
+`init()` sends a pageview right away and again when `pushState`, `replaceState`, `popstate`
+or `hashchange` lead to another path, query or hash route (`#/about`). Anchors on a page and
+history calls that stay on it are not counted. When a page is hidden or left, it sends an
+`engagement` event with the seconds the page was visible. Pass `debug: true` to log each
+event to the console.
 
 Custom events:
 

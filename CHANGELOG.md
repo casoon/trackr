@@ -7,10 +7,20 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ### Changed
 
+- **API:** `/ecommerce/track` checks its fields like `/collect`: events older than 24 hours or in the future, negative or non-numeric amounts, malformed currency codes and nested `props` get `400` with the fields listed. Details: [E-commerce](https://casoon.github.io/trackr/docs/guides/ecommerce/#sending-events).
 - **Pages:** the project site uses the current shared theme (0.30.4).
 - **Pages:** the footer links the matching CASOON service page.
 - **Pages:** no links to the former product website any more; the project site is the place for trackr.
 
+### Fixed
+
+- **API:** `eur` and `EUR` are one currency in the e-commerce report, also for orders already stored; email addresses in the `props` and UTM values of shop events are redacted.
+- **Client:** a page is counted once. Anchor links and routers that save the scroll position with `replaceState`, such as Astro's `ClientRouter`, no longer add pageviews, which made almost every visit look engaged. Hash routes (`#/about`) still count.
+- **Docs:** the package README runs all three migrations on a fresh database and shows the right type for the GA4 adapter's `stripQueryParams`.
+- **Portal:** the Docker image and the Node server respect `TRACKR_GPC`; before, they always used `count`.
+- **Portal:** raising a site's retention no longer hides the days whose raw events were already deleted; the reports keep reading their daily totals.
+- **Postgres adapter:** `postgres()` works with a connection URL in Node; before, the published package stopped with `Dynamic require of "events" is not supported`.
+- **Server:** `stripPii` also redacts email addresses in query values, with an encoded `@`, in UTM values and in the referrer. `anonymizeIp` cuts compressed IPv6 addresses such as `2001:db8::1` to their network part.
 
 ## [0.4.0] - 2026-12-02
 

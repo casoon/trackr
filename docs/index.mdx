@@ -14,8 +14,8 @@ adapter.
 
 <Diagram name="how-it-works" />
 
-1. **Browser script.** `init()` sends a pageview on load and on every `pushState`,
-   `replaceState`, `popstate` and `hashchange`; `track()` sends custom events. Events go out
+1. **Browser script.** `init()` sends a pageview on load and whenever navigation in the page
+   changes the path, the query or a hash route; `track()` sends custom events. Events go out
    with `sendBeacon`, with `fetch` and `keepalive` as fallback. The script sets no cookies
    and uses neither `localStorage` nor `sessionStorage`.
 2. **Handler.** `createHandler()` answers anything but `POST` with `405`. With `botFilter`, it
