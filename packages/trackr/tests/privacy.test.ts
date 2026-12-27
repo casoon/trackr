@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   anonymizeIp,
+  applyPrivacy,
   createSessionId,
   resolvePrivacyConfig,
   sanitizeProps,
@@ -24,6 +25,16 @@ describe("anonymizeIp", () => {
   it("handles short IPv6", () => {
     const result = anonymizeIp("::1");
     expect(result).toMatch(/::/);
+  });
+
+  it.each([
+    ["2001:db8::1", "2001:db8:0:0::"],
+    ["2001:db8:1:2::9", "2001:db8:1:2::"],
+    ["2001:db8::1:2:3:4:5", "2001:db8:0:1::"],
+    ["::1", "0:0:0:0::"],
+    ["fe80::", "fe80:0:0:0::"],
+  ])("cuts the compressed IPv6 %s to its network", (ip, network) => {
+    expect(anonymizeIp(ip)).toBe(network);
   });
 });
 
@@ -89,10 +100,51 @@ describe("stripPii", () => {
     expect(result).not.toContain("c@d.com");
   });
 
+  it.each([
+    "/search?q=jane@example.com",
+    "/search?q=jane%40example.com&page=2",
+    "/user/jane%40example.com/profile",
+    "/user/jane%2540example.com",
+    "/unsubscribe?jane@example.com",
+    "//jane@example.com:x/",
+  ])("redacts the email in %s", (url) => {
+    const result = stripPii(url);
+    expect(result).not.toMatch(/jane|example\.com/);
+    expect(result).toContain("[redacted]");
+  });
+
   it("treats path-like strings as paths (no crash)", () => {
     const result = stripPii("not-a-url");
     expect(typeof result).toBe("string");
     expect(result).not.toContain("password");
+  });
+});
+
+describe("applyPrivacy", () => {
+  const event = {
+    type: "pageview" as const,
+    url: "/",
+    ts: 1,
+    referrer: "https://mail.example/read?token=abc&to=jane%40example.com&p=1",
+    utm: { source: "news", content: "jane@example.com" },
+  };
+
+  it("cleans the referrer and the UTM values", () => {
+    const result = applyPrivacy(event, { stripPii: true });
+    expect(result.referrer).toBe("https://mail.example/read?to=[redacted]&p=1");
+    expect(result.utm).toEqual({ source: "news", content: "[redacted]" });
+  });
+
+  it("leaves a referrer hostname as it is", () => {
+    const result = applyPrivacy(
+      { ...event, referrer: "www.google.com" },
+      { stripPii: true },
+    );
+    expect(result.referrer).toBe("www.google.com");
+  });
+
+  it("changes nothing with stripPii off", () => {
+    expect(applyPrivacy(event, { stripPii: false })).toEqual(event);
   });
 });
 

@@ -51,6 +51,7 @@ own): run only the `trackr` service with your `DATABASE_URL`.
 | `PUBLIC_URL` | The address users open, e.g. `https://trackr.example.com`. Set it behind a TLS-terminating proxy: the login cookie is then `Secure` and the origin check matches |
 | `PORT` | Default `3000` |
 | `DEMO_SITE_ID` | A site anyone may read without signing in (optional) |
+| `TRACKR_GPC` | `count` (default), `drop` or `off`, see [Global Privacy Control](#global-privacy-control) |
 
 `trackr migrate` applies the migrations without a restart; `trackr admin <email>` also
 gives an existing account a new password and the admin role; `trackr import ga4` brings in
@@ -249,7 +250,8 @@ Each site shows the line that embeds it with the
 
 A site row has a primary `domain`; further domains it may send from go into
 `site_domains` (`site_id`, `domain`). Subdomains of any of them are accepted.
-`retention_days` (default 60) is how long raw events are kept.
+`retention_days` (default 60) is how long raw events are kept. Raising it does not bring
+deleted events back; their days keep showing the daily totals.
 
 A server on the site's domain can forward events with the visitor's IP, User-Agent and
 country ([Forwarding](https://casoon.github.io/trackr/docs/guides/forwarding/)). It needs a

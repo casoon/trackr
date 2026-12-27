@@ -18,6 +18,17 @@ export type Bindings = DemoEnv & {
   CHART_RENDERER?: RenderChart;
 };
 
+/** The settings the Node server passes on from its environment variables. */
+export function bindingsFromEnv(
+  env: Record<string, string | undefined>,
+): Pick<Bindings, "DEMO_SITE_ID" | "GSC_ENCRYPTION_KEY" | "TRACKR_GPC"> {
+  return {
+    DEMO_SITE_ID: env.DEMO_SITE_ID || undefined,
+    GSC_ENCRYPTION_KEY: env.GSC_ENCRYPTION_KEY,
+    TRACKR_GPC: env.TRACKR_GPC,
+  };
+}
+
 /** The `TRACKR_GPC` setting as the library's `respectGpc`. */
 export function gpcMode(env: Bindings): "count" | "drop" | false {
   const value = env.TRACKR_GPC?.trim().toLowerCase();

@@ -24,6 +24,36 @@ export function rawDataStart(now: number, retentionDays: number): number {
   return Math.floor(now / DAY_MS) * DAY_MS - retentionDays * DAY_MS;
 }
 
+/**
+ * Where the raw events of a site begin: at the retention, or after the last day whose raw
+ * events were deleted under a shorter one (`business_archive` names those days). Earlier
+ * days are read from the daily totals.
+ */
+export async function rawStart(
+  db: Kysely<Database>,
+  siteId: string,
+  now: number,
+): Promise<number> {
+  const [site, archived] = await Promise.all([
+    db
+      .selectFrom("sites")
+      .select("retention_days")
+      .where("id", "=", siteId)
+      .executeTakeFirst(),
+    db
+      .selectFrom("business_archive")
+      .select("day")
+      .where("site_id", "=", siteId)
+      .orderBy("day", "desc")
+      .limit(1)
+      .executeTakeFirst(),
+  ]);
+  const start = rawDataStart(now, Number(site?.retention_days ?? 60));
+  return archived
+    ? Math.max(start, Date.parse(`${archived.day}T00:00:00Z`) + DAY_MS)
+    : start;
+}
+
 /** Dimensions besides 'total', 'event' and 'source'; values come from pageview rows. */
 export const DIMENSIONS = [
   "page",

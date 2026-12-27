@@ -30,13 +30,30 @@ function isPiiKey(key: string): boolean {
   return PII_KEY_PATTERNS.some((p) => p.test(key));
 }
 
-const EMAIL_PATTERN = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+/** An email address, also with the @ percent-encoded as in URLs. */
+const EMAIL_PATTERN =
+  /[a-zA-Z0-9._%+-]+(?:@|%(?:25)*40)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+
+function redactEmails(text: string): string {
+  return text.replace(EMAIL_PATTERN, "[redacted]");
+}
 
 export function anonymizeIp(ip: string): string {
   if (ip.includes(".")) {
     return `${ip.split(".").slice(0, 3).join(".")}.0`;
   }
-  return `${ip.split(":").slice(0, 4).join(":")}::`;
+  // "::" stands for the missing groups of zeros
+  const [head, tail] = ip.split("::");
+  const groups = head.split(":");
+  if (tail !== undefined) {
+    const missing = 8 - groups.length - tail.split(":").length;
+    for (let i = 0; i < missing; i++) groups.push("0");
+    groups.push(...tail.split(":"));
+  }
+  return `${groups
+    .slice(0, 4)
+    .map((group) => group || "0")
+    .join(":")}::`;
 }
 
 export function stripPii(url: string): string {
@@ -49,13 +66,21 @@ export function stripPii(url: string): string {
       u.searchParams.delete(k);
     }
 
-    // Redact email patterns embedded in URL path segments
-    const pathname = u.pathname.replace(EMAIL_PATTERN, "[redacted]");
-
-    return pathname + (u.search || "");
+    // Redact emails in path segments and in the values of the remaining params
+    return redactEmails(u.pathname + u.search);
   } catch {
-    return url;
+    return redactEmails(url);
   }
+}
+
+/** A referrer is a hostname (client) or a full URL (`ref` of the pixel). */
+function stripReferrer(referrer: string): string {
+  const query = referrer.indexOf("?");
+  if (query < 0) return redactEmails(referrer);
+  return (
+    redactEmails(referrer.slice(0, query)) +
+    stripPii(referrer.slice(query)).slice(1)
+  );
 }
 
 /**
@@ -92,7 +117,7 @@ export function sanitizeProps(
       continue;
     }
     if (typeof value === "string") {
-      result[key] = value.replace(EMAIL_PATTERN, "[redacted]");
+      result[key] = redactEmails(value);
     } else {
       result[key] = value;
     }
@@ -108,6 +133,16 @@ export function applyPrivacy(
 
   if (config.stripPii && result.url) {
     result.url = stripPii(result.url);
+  }
+
+  if (config.stripPii && result.referrer) {
+    result.referrer = stripReferrer(result.referrer);
+  }
+
+  if (config.stripPii && result.utm) {
+    result.utm = Object.fromEntries(
+      Object.entries(result.utm).map(([k, v]) => [k, redactEmails(v)]),
+    );
   }
 
   if (config.stripPii && result.props) {

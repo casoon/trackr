@@ -4,6 +4,8 @@ let config: TrackrConfig | null = null;
 // Engagement: the page being measured and since when it is visible (0 = hidden)
 let page = "";
 let visibleSince = 0;
+// The page counted last; a history call that stays on it is not another pageview
+let counted = "";
 
 export function init(options: TrackrConfig): void {
   config = options;
@@ -13,7 +15,7 @@ export function init(options: TrackrConfig): void {
     // popstate: back/forward navigation
     window.addEventListener("popstate", trackPageview);
 
-    // hashchange: hash-based SPAs (e.g. Vue Router hash mode)
+    // hashchange: hash-based SPAs (e.g. Vue Router hash mode), see trackPageview
     window.addEventListener("hashchange", trackPageview);
 
     // pushState / replaceState: history-based SPAs (React Router, Next.js, etc.)
@@ -72,12 +74,17 @@ function sendEngagement(): void {
 }
 
 function trackPageview(): void {
-  if (!config) return;
+  // Anchor links and routers that save the scroll position with replaceState stay on
+  // the page. A hash route (`#/about`) is a page of its own.
+  const path = getPath();
+  const { hash } = location;
+  const current = hash[1] === "/" ? path + hash : path;
+  if (!config || current === counted) return;
+  counted = current;
 
   sendEngagement();
-  page = getPath();
+  page = path;
   visibleSince = document.hidden ? 0 : Date.now();
-  const utm = getUtmParams();
 
   sendEvent({
     type: "pageview",
@@ -85,30 +92,24 @@ function trackPageview(): void {
     referrer: document.referrer
       ? new URL(document.referrer).hostname
       : undefined,
-    ...(Object.keys(utm).length > 0 && { utm }),
+    utm: getUtmParams(),
     ts: Date.now(),
   });
 }
 
 function getPath(): string {
-  return window.location.pathname + window.location.search;
+  return location.pathname + location.search;
 }
 
-function getUtmParams(): Record<string, string> {
-  const params = new URLSearchParams(window.location.search);
-  const utm: Record<string, string> = {};
-  const keys = [
-    "utm_source",
-    "utm_medium",
-    "utm_campaign",
-    "utm_term",
-    "utm_content",
-  ];
+/** The page's UTM parameters, undefined (left out of the JSON) without any. */
+function getUtmParams(): Record<string, string> | undefined {
+  const params = new URLSearchParams(location.search);
+  let utm: Record<string, string> | undefined;
 
-  for (const key of keys) {
-    const value = params.get(key);
-    // Strip utm_ prefix so stats queries work: props->'utm'->>'source'
-    if (value) utm[key.replace("utm_", "")] = value;
+  // Without the utm_ prefix, so stats queries work: props->'utm'->>'source'
+  for (const key of ["source", "medium", "campaign", "term", "content"]) {
+    const value = params.get(`utm_${key}`);
+    if (value) utm = { ...utm, [key]: value };
   }
 
   return utm;
@@ -120,7 +121,7 @@ function sendEvent(event: Record<string, unknown>): void {
   const body = JSON.stringify({
     ...event,
     siteId: config.siteId,
-    host: location.hostname.toLowerCase(),
+    host: location.hostname, // lower case in every URL
   });
 
   if (navigator.sendBeacon) {

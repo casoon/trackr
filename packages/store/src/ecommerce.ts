@@ -4,6 +4,7 @@ import { attachCosts, readCosts } from "./costs.js";
 import {
   DAY_MS,
   dayOf,
+  rawStart,
   readRawSources,
   SESSION_GAP_MS,
   splitSource,
@@ -124,7 +125,8 @@ function toRows(rows: Row[]): EcommerceRow[] {
       day: String(r.day),
       dimension: r.dimension,
       value: String(r.value),
-      currency: String(r.currency),
+      // Events stored before the API normalised it can hold "eur"
+      currency: String(r.currency).toUpperCase(),
     } as EcommerceRow;
     for (const m of METRICS) row[m] = Number(r[m]) || 0;
     return row;
@@ -264,7 +266,7 @@ export async function readEcommerce(
   const h = helpers(flavor);
   const site = await db
     .selectFrom("sites")
-    .select(["domain", "retention_days"])
+    .select("domain")
     .where("id", "=", siteId)
     .executeTakeFirst();
   const domains = await db
@@ -275,10 +277,9 @@ export async function readEcommerce(
   const ownHosts = [site?.domain, ...domains.map((d) => d.domain)].filter(
     (d): d is string => Boolean(d),
   );
-  const today0 = now - (now % DAY_MS);
-  const cutoff = today0 - Number(site?.retention_days ?? 60) * DAY_MS;
+  const cutoff = await rawStart(db, siteId, now);
 
-  // Days past the retention from daily totals, the rest from raw events
+  // Days without raw events from daily totals, the rest from raw events
   const rows: EcommerceRow[] = [];
   const sessions = new Map<string, number>();
   const addSessions = (value: string, n: number) =>

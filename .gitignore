@@ -6,7 +6,5 @@ dist/
 .env.local
 coverage/
 script.global.js
-todo.md
-todo/
 .serena/
 plan/

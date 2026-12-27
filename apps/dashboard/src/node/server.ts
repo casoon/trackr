@@ -6,6 +6,7 @@
 //                 TLS-terminating proxy so cookies are Secure and the origin check matches
 //   PORT          default 3000
 //   DEMO_SITE_ID  a site anyone may read without signing in (optional)
+//   TRACKR_GPC    count (default), drop or off: visitors with Global Privacy Control
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type ChartRenderer, createRenderer } from "@casoon/chartlet/wasm";
@@ -13,7 +14,7 @@ import { migratePostgres } from "@casoon/trackr-store/migrate";
 import { postgresStore } from "@casoon/trackr-store/postgres";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { type Bindings, runMaintenance } from "@trackr/api";
+import { type Bindings, bindingsFromEnv, runMaintenance } from "@trackr/api";
 import { Hono } from "hono";
 import { portalFetch } from "../portal";
 import { MIGRATIONS_DIR, requireEnv } from "./env";
@@ -32,8 +33,7 @@ const store = postgresStore(databaseUrl, { max: 10 });
 let chartlet: ChartRenderer | undefined;
 const env: Bindings = {
   STORE: store,
-  DEMO_SITE_ID: process.env.DEMO_SITE_ID || undefined,
-  GSC_ENCRYPTION_KEY: process.env.GSC_ENCRYPTION_KEY,
+  ...bindingsFromEnv(process.env),
   CHART_RENDERER: (spec, options) => {
     chartlet ??= createRenderer(
       new WebAssembly.Module(

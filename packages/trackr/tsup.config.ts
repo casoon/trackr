@@ -19,8 +19,10 @@ export default defineConfig([
       "src/astro/endpoint.ts",
       "src/zaraz/index.ts",
     ],
-    // Resolved by Astro and the integration's Vite plugin in the site's build
-    external: ["astro:env/server", "virtual:trackr/config"],
+    // The first two are resolved by Astro and the integration's Vite plugin in the
+    // site's build. tsup would bundle pg, as it is an optional dependency, and the
+    // bundled CommonJS code cannot load Node's built-in modules.
+    external: ["astro:env/server", "virtual:trackr/config", "pg"],
     format: ["esm"],
     dts: true,
     clean: true,

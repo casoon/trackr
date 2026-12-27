@@ -18,7 +18,7 @@ Privacy-first, GDPR-native analytics for static sites. No cookies, no persistent
 - **Lightweight** - Client script < 1KB gzipped
 - **Self-Hosted** - Your data stays on your infrastructure
 - **UTM Tracking** - Automatic extraction of campaign parameters
-- **SPA Support** - Auto-tracks `pushState`/`replaceState`/`hashchange` navigation
+- **SPA Support** - Auto-tracks navigation with the History API and hash routes (`#/about`); anchors on a page are not counted
 - **OS Detection** - Server-side detection (Android, iOS, Windows, macOS, Linux, ChromeOS)
 - **Bot Filtering** - Common crawlers and headless browsers excluded
 - **Flexible Storage** - Postgres, external API, GA4 Measurement Protocol, or fan-out multi-adapter
@@ -95,14 +95,17 @@ export const POST = async ({ request }) => handler(request);
 
 #### 3. Set up the database
 
-Run the bundled migration against your Postgres instance:
+Run the bundled migrations against your Postgres instance, in this order:
 
 ```bash
-psql "$DATABASE_URL" -f node_modules/@casoon/trackr/migrations/001_create_trackr_events.sql
+cd node_modules/@casoon/trackr/migrations
+psql "$DATABASE_URL" -f 001_create_trackr_events.sql
+psql "$DATABASE_URL" -f 002_engagement_events.sql
+psql "$DATABASE_URL" -f 003_event_hosts.sql
 ```
 
-This creates the `trackr_events` table with all required columns and indexes. See [Production Setup](#production-setup) for details.
-Existing tables from an earlier version also need `migrations/002_engagement_events.sql`.
+They create the `trackr_events` table with all required columns and indexes. See [Production Setup](#production-setup) for details.
+All of them can run again: on a table from an earlier version, apply them before updating the package.
 
 ## Custom Events
 
@@ -141,7 +144,7 @@ const storage = ga4({
   measurementId: "G-XXXXXXXXXX",
   apiSecret: process.env.GA4_API_SECRET,
   nonPersonalizedAds: true,   // default true
-  stripQueryParams: true,      // strip query strings from URLs
+  stripQueryParams: ["ref", "fbclid*"], // remove these params from URLs
   debug: false
 });
 ```
@@ -218,7 +221,7 @@ export const GET = async ({ request }) => pixelHandler(request);
 
 - **Salted Session ID** - Hash of a secret daily salt, site, IP and User-Agent; the salt is deleted after the day, the IP is never stored
 - **IP Anonymization** - With `anonymizeIp` (default), the last octet is removed before hashing
-- **PII Filtering** - Email, phone, tokens stripped from URLs
+- **PII Filtering** - Email, phone, tokens stripped from URLs; email addresses also from the referrer, UTM values and properties
 - **No Cookies** - Nothing is stored on the visitor's device
 - **Multi-Site** - `siteId` from the client, checked against the site's domains (`resolveSite`)
 - **Bot Filtering** - Common crawlers excluded
@@ -229,15 +232,16 @@ export const GET = async ({ request }) => pixelHandler(request);
 
 ### Database migration
 
-The migration file is included in the package at `migrations/001_create_trackr_events.sql`. It creates the `trackr_events` table and all recommended indexes:
+The three migration files are included in the package under `migrations/`. Together they create this `trackr_events` table and all recommended indexes:
 
 ```sql
 CREATE TABLE IF NOT EXISTS trackr_events (
   id          UUID        DEFAULT gen_random_uuid() PRIMARY KEY,
   ts          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  type        TEXT        NOT NULL CHECK (type IN ('pageview', 'event')),
+  type        TEXT        NOT NULL CHECK (type IN ('pageview', 'event', 'engagement')),
   name        TEXT,
   url         TEXT        NOT NULL,
+  host        TEXT,
   referrer_domain TEXT,
   country     TEXT,
   device      TEXT        CHECK (device IN ('desktop', 'mobile', 'tablet')),
@@ -249,20 +253,15 @@ CREATE TABLE IF NOT EXISTS trackr_events (
 );
 ```
 
-Apply it with any Postgres client:
+Apply them in order with any Postgres client, for example all at once:
 
 ```bash
-# psql
-psql "$DATABASE_URL" -f node_modules/@casoon/trackr/migrations/001_create_trackr_events.sql
-
-# or pipe it directly
-node -e "require('fs').readFileSync('node_modules/@casoon/trackr/migrations/001_create_trackr_events.sql','utf8')" \
-  | psql "$DATABASE_URL"
+cat node_modules/@casoon/trackr/migrations/*.sql | psql "$DATABASE_URL"
 ```
 
 ### Recommended indexes
 
-The migration already includes these indexes:
+The migrations already include these indexes:
 
 | Index | Purpose |
 |-------|---------|
