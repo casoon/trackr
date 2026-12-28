@@ -5,6 +5,8 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-28
+
 ### Changed
 
 - **API:** `/ecommerce/track` checks its fields like `/collect`: events older than 24 hours or in the future, negative or non-numeric amounts, malformed currency codes and nested `props` get `400` with the fields listed. Details: [E-commerce](https://casoon.github.io/trackr/docs/guides/ecommerce/#sending-events).
