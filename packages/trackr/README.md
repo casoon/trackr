@@ -5,9 +5,6 @@ Privacy-first, GDPR-native analytics for static sites. No cookies, no persistent
 ## Live Demo
 
 - [Homepage (Pageview)](https://trackr-demo.casoon.dev/)
-- [Shop (E-Commerce Events)](https://trackr-demo.casoon.dev/shop)
-- [Landing (Lead Forms)](https://trackr-demo.casoon.dev/landing)
-- [Stats (Raw Data)](https://trackr-demo.casoon.dev/stats)
 
 **UTM-Parameter Test:**
 - [With UTM params](https://trackr-demo.casoon.dev/?utm_source=github&utm_medium=readme&utm_campaign=trackr)

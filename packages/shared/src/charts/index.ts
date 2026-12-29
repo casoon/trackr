@@ -86,7 +86,8 @@ export function timeChart(
     panes: panes.map((pane, index) => ({
       ...(!sparkline && { valueAxis: { title: pane.label, decimals: 1 } }),
       ...(panes.length === 2 && { heightRatio: index === 0 ? 3 : 2 }),
-      ...(options?.stacked && { stack: "normal" }),
+      // The renderer refuses to stack a single series
+      ...(options?.stacked && pane.series.length > 1 && { stack: "normal" }),
       layers: [
         ...pane.series.map((series) => {
           const single =

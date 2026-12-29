@@ -237,6 +237,29 @@ describe("Adaptive dashboard", () => {
     // Walks every report on the local D1: usually 4–8 s, up to 15 s under load.
   }, 60_000);
 
+  it("draws the source trend of a site with a single traffic source", async () => {
+    const store = d1Store(getTestDb());
+    await store.insertEvent({
+      site_id: DEMO_SITE_ID,
+      type: "pageview",
+      url: "/",
+      ts: base,
+      session_id: "only-visit",
+      host: "trackr.casoon.de",
+      referrer: "google.de",
+    });
+    await store.close();
+    const spec = await get(
+      `/charts/${DEMO_SITE_ID}/source-trend?from=${iso(base)}&to=${iso(base + DAY)}&view=sources&format=spec`,
+    );
+    const { panes } = (await spec.json()) as {
+      panes: { stack?: string; layers: unknown[] }[];
+    };
+    expect(panes[0].layers).toHaveLength(1);
+    // The renderer stops with an error when a single layer is to be stacked
+    expect(panes[0].stack).toBeUndefined();
+  });
+
   it("retains the same intersected dimensions after raw events have expired", async () => {
     const store = await seed();
     try {

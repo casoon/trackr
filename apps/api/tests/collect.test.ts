@@ -30,6 +30,30 @@ async function getStoredEvent(siteId: string) {
 }
 
 describe("POST /collect", () => {
+  it.each(["/collect", "/ecommerce/track"])(
+    "lets a page on another origin post to %s with sendBeacon",
+    async (path) => {
+      const preflight = await app.fetch(
+        new Request(`http://localhost${path}`, {
+          method: "OPTIONS",
+          headers: {
+            ...ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+          },
+        }),
+        demoEnv(),
+      );
+      // sendBeacon uses credentials mode, which rules out `*`
+      expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe(
+        ORIGIN.Origin,
+      );
+      expect(preflight.headers.get("Access-Control-Allow-Credentials")).toBe(
+        "true",
+      );
+    },
+  );
+
   it("returns 400 when siteId is missing", async () => {
     const res = await collect({
       type: "pageview",
