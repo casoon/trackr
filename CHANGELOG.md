@@ -5,6 +5,14 @@ All notable changes to @casoon/trackr are documented in this file. The format fo
 
 ## [Unreleased]
 
+### Fixed
+
+- **API:** `/collect` and `/ecommerce/track` accept events that a page on another domain sends straight to the portal; before, browsers blocked `sendBeacon` there and the events were lost.
+- **Dashboard:** trend charts of traffic sources and topics also appear when there is only one source or topic; before, the report said the chart could not be created.
+- **Docs:** the portal guide links the current installation section, and the package README and the overview no longer link demo pages that do not respond.
+
+## [0.4.1] - 2026-12-28
+
 ### Changed
 
 - **API:** `/ecommerce/track` checks its fields like `/collect`: events older than 24 hours or in the future, negative or non-numeric amounts, malformed currency codes and nested `props` get `400` with the fields listed. Details: [E-commerce](https://casoon.github.io/trackr/docs/guides/ecommerce/#sending-events).

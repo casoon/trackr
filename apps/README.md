@@ -8,8 +8,8 @@ LGPL-3.0-or-later.
 
 The trackr portal: it records the visits of every site in its database and shows them
 to signed-in users. Admins see every site, viewers the sites assigned to them. One
-site can be public (`DEMO_SITE_ID`): https://trackr-dashboard.casoon.dev shows the
-visits of the trackr homepage (https://trackr.casoon.de) without signing in.
+site can be public (`DEMO_SITE_ID`): https://trackr-dashboard.casoon.dev shows its demo
+site without signing in.
 
 One origin: the API under `/api/*` (and link redirects under `/l/*`), the static
 dashboard pages everywhere else (`apps/dashboard/src/portal.ts`). It runs on Cloudflare as

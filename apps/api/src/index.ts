@@ -33,28 +33,22 @@ app.use("*", async (c, next) => {
   }
 });
 
-// Public ingest endpoints: open CORS (the handlers check the site's domains or secret)
-app.use(
-  "/collect/*",
-  cors({
-    origin: "*",
-    allowMethods: ["POST", "OPTIONS"],
-    allowHeaders: ["Content-Type"],
-  }),
-);
+// Public ingest endpoints: open CORS (the handlers check the site's domains or secret).
+// `sendBeacon` always sends in credentials mode, for which browsers refuse `*`; the
+// ingest routes answer with the page's origin instead. They never read the login cookie.
+const ingestCors = cors({
+  origin: (origin) => origin,
+  credentials: true,
+  allowMethods: ["POST", "OPTIONS"],
+  allowHeaders: ["Content-Type"],
+});
+app.use("/collect/*", ingestCors);
 app.use(
   "/pixel.gif/*",
   cors({ origin: "*", allowMethods: ["GET", "OPTIONS"] }),
 );
 app.use("/l/*", cors({ origin: "*", allowMethods: ["GET", "OPTIONS"] }));
-app.use(
-  "/ecommerce/track",
-  cors({
-    origin: "*",
-    allowMethods: ["POST", "OPTIONS"],
-    allowHeaders: ["Content-Type"],
-  }),
-);
+app.use("/ecommerce/track", ingestCors);
 
 // The signed-in user (login cookie) for the account and read routes; the dashboard
 // calls them from its own origin, so they have no CORS.

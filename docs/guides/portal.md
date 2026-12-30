@@ -4,7 +4,7 @@ description: Where to run the trackr portal - Cloudflare, Docker or your own ser
 order: 12
 ---
 
-The portal (dashboard and API, [apps/README.md](https://github.com/casoon/trackr/blob/monorepo/apps/README.md))
+The portal (dashboard and API, [apps/README.md](https://github.com/casoon/trackr/blob/master/apps/README.md))
 does not tie you to a platform. It is one codebase with two ways to run it, and both use the
 same pages, API and migrations. Pick what fits where you already host things.
 
@@ -23,7 +23,7 @@ portal's address.
 ## Steps, whatever the platform
 
 1. **Run the portal** with one of the two ways in the
-   [installation section](https://github.com/casoon/trackr/blob/monorepo/apps/README.md#installation).
+   [installation section](https://github.com/casoon/trackr/blob/master/apps/README.md#installation).
    The repository holds no ready-made deployment: copy `apps/dashboard/wrangler.toml` or
    `compose.yaml` and replace the names, IDs and `DEMO_SITE_ID` with your own.
 2. **Choose the region of the data.** D1: create it with `--jurisdiction eu`. Postgres: a
